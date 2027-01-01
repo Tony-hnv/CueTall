@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import hmac
 import os
 import posixpath
@@ -21,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.requests import ClientDisconnect
 
 from . import __version__
+from .baidu import BaiduPan
 from .cd2 import CD2
 from .connectors import (
     _split_bilingual_segment,
@@ -44,6 +46,7 @@ from .core import (
     is_trusted_proxy_ip,
     is_usable_lan_host,
     magnet_hash,
+    normalize_baidu_cookie,
     normalize_cloud_path,
     normalize_magnet,
     parse_host_header,
@@ -387,14 +390,60 @@ class Model(BaseModel):
 class Connection(Model):
     id: str | None = None
     name: str = Field(min_length=1, max_length=100)
-    kind: Literal["alist", "json", "cd2", "gateway", "p115"]
+    kind: Literal["alist", "json", "cd2", "gateway", "p115", "baidu"]
     config: dict[str, str]
     enabled: bool = True
 
 
 class CueModeBody(Model):
-    mode: Literal["115", "magnet"]
+    mode: Literal["115", "baidu", "magnet"]
     setup_done: bool = True
+
+
+class BaiduConnectBody(Model):
+    cookie: str = Field(default="", max_length=20000)
+    bduss: str = Field(default="", max_length=8000)
+    stoken: str = Field(default="", max_length=8000)
+    root: str = Field(default="", max_length=300)
+    account: str = Field(default="", max_length=80)
+    create: bool = True
+
+
+def _baidu_cookie_field(cookie: str, name: str) -> str:
+    for part in str(cookie or "").split(";"):
+        key, sep, value = part.strip().partition("=")
+        if sep and key.strip().upper() == name:
+            return value.strip()
+    return ""
+
+
+def _baidu_field_value(value: str, name: str) -> str:
+    val = str(value or "").strip()
+    prefix = f"{name}="
+    if val.upper().startswith(prefix):
+        val = val[len(prefix) :].strip()
+    if any(ch in val for ch in (";", "\r", "\n", "\x00")):
+        raise ValueError(f"{name} 格式不正确：请只填写该字段的值，不要带分号或其他 Cookie")
+    return val
+
+
+def _baidu_cookie_from_body(body: BaiduConnectBody, existing_cookie: str = "") -> str:
+    """Build a normalized cookie from separate BDUSS/STOKEN form fields or a legacy cookie."""
+    if body.cookie.strip():
+        return normalize_baidu_cookie(body.cookie)
+    bduss = _baidu_field_value(body.bduss, "BDUSS")
+    stoken = _baidu_field_value(body.stoken, "STOKEN")
+    if not bduss and not stoken:
+        return ""
+    if existing_cookie:
+        bduss = bduss or _baidu_cookie_field(existing_cookie, "BDUSS")
+        stoken = stoken or _baidu_cookie_field(existing_cookie, "STOKEN")
+    parts = []
+    if bduss:
+        parts.append(f"BDUSS={bduss}")
+    if stoken:
+        parts.append(f"STOKEN={stoken}")
+    return normalize_baidu_cookie("; ".join(parts))
 
 
 class CueDoubanBody(Model):
@@ -440,6 +489,10 @@ class Task(Model):
 
 class RetryOptions(Model):
     confirm_not_submitted: bool = False
+
+
+class TaskVcodeBody(Model):
+    code: str = Field(default="", max_length=32)
 
 
 class AuthLoginBody(Model):
@@ -810,7 +863,9 @@ def create_app(
         if (req_p.startswith("/api/posters/") or req_p.startswith("/static/posters/")) and response.status_code == 200:
             response.headers["Cache-Control"] = "public, max-age=604800"
         elif req_p.startswith("/static/") and req_p.endswith((".js", ".css", ".svg")) and response.status_code == 200:
-            response.headers["Cache-Control"] = "public, max-age=86400"
+            # Always revalidate entry assets. The page appends a content hash to app.js/style.css,
+            # and stale JS from an older build must never hide new task states.
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
         else:
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -893,6 +948,10 @@ def create_app(
             if set(cfg) - {"cookie", "root", "account", "uid"}:
                 raise ValueError("不支持的 115 配置字段")
             cfg["root"] = normalize_cloud_path(cfg.get("root"), default="/Cue影音")
+        elif body.kind == "baidu":
+            if set(cfg) - {"cookie", "root", "account"}:
+                raise ValueError("不支持的百度网盘配置字段")
+            cfg["root"] = normalize_cloud_path(cfg.get("root"), default="/Cue影音")
         else:
             if set(cfg) - {"url", "token", "root", "strip_prefix", "username", "password"}:
                 raise ValueError("不支持的连接配置字段")
@@ -924,6 +983,14 @@ def create_app(
                 info = adapter.user_info()
                 rem = f"，剩余空间 {info['space_remain']}" if info.get("space_remain") else ""
                 return {"ok": True, "message": f"已连上 115（{info['account']}）{rem}"}
+            if c["kind"] == "baidu":
+                adapter = BaiduPan(c["config"])
+                info = adapter.user_info()
+                rem = f"，剩余空间 {info['space_remain']}" if info.get("space_remain") else ""
+                return {
+                    "ok": True,
+                    "message": f"已连上百度网盘（{info['account']}）{rem}；实验性非官方接口，可能随平台变更失效",
+                }
             if c["kind"] == "cd2":
                 adapter = CD2(c["config"])
                 entries = adapter.ls(c["config"].get("root", "/"))
@@ -997,9 +1064,35 @@ def create_app(
     @app.delete("/api/tasks/{tid}")
     def task_delete(tid: str):
         _guard_demo()
+        engine.clear_vcode_challenge(tid)
         with engine.lock:
             store.delete_task(tid)
         return {"ok": True}
+
+    @app.get("/api/tasks/{tid}/vcode-image")
+    def task_vcode_image(tid: str):
+        _guard_demo()
+        try:
+            data, ctype = engine.vcode_image(tid)
+        except Exception as exc:
+            if is_safe_user_error(exc):
+                raise ValueError(str(exc)) from None
+            raise ValueError("验证码图片获取失败，请稍后重试") from None
+        return Response(
+            content=data,
+            media_type=ctype,
+            headers={"Cache-Control": "no-store, max-age=0"},
+        )
+
+    @app.post("/api/tasks/{tid}/vcode")
+    def task_vcode(tid: str, body: TaskVcodeBody):
+        _guard_demo()
+        try:
+            return engine.submit_vcode(tid, body.code)
+        except Exception as exc:
+            if is_safe_user_error(exc):
+                raise ValueError(str(exc)) from None
+            raise ValueError("验证码提交失败，请稍后重试") from None
 
     @app.post("/api/tasks/{tid}/{action}")
     def task_action(tid: str, action: Literal["cancel", "retry"], body: RetryOptions | None = None):
@@ -1009,19 +1102,25 @@ def create_app(
             task = store.task(tid)
             if not task:
                 raise ValueError("任务不存在")
-            if action == "retry" and task["status"] in ("failed", "cancelled"):
-                store.update_task(tid, status="queued", progress=0, message="已安排重新提交")
+            if action == "retry" and task["status"] in ("failed", "cancelled", "needs_vcode"):
+                engine.clear_vcode_challenge(tid)
+                retry_msg = "已安排重新提交" if task["status"] != "needs_vcode" else "已重新申请验证码"
+                store.update_task(tid, status="queued", progress=0, message=retry_msg)
                 woke = True
             elif (
                 action == "retry" and task["status"] == "needs_review" and body and body.confirm_not_submitted
             ):
                 store.update_task(tid, status="queued", progress=0, message="用户已核对远端无此任务，安排重新提交")
                 woke = True
-            elif action == "cancel" and task["status"] == "queued":
-                store.update_task(tid, status="cancelled", message="已取消本地待提交任务")
+            elif action == "cancel" and task["status"] in ("queued", "needs_vcode"):
+                engine.clear_vcode_challenge(tid)
+                cancel_msg = (
+                    "已取消待验证任务" if task["status"] == "needs_vcode" else "已取消本地待提交任务"
+                )
+                store.update_task(tid, status="cancelled", message=cancel_msg)
                 store.release_watchlist_task(tid)
             else:
-                raise ValueError("当前状态不允许此操作；已提交任务请在 115 网盘或下载端中处理")
+                raise ValueError("当前状态不允许此操作；已提交任务请在网盘或下载端中处理")
             updated = store.task(tid)
         if woke:
             engine.wake()
@@ -1036,12 +1135,12 @@ def create_app(
         _guard_demo()
         c = store.connection(connection_id, private=True)
         if not c or c["kind"] not in DRIVE_KINDS or not c["enabled"]:
-            raise ValueError("请先连接 115 网盘")
+            raise ValueError("请先连接可用的网盘")
         root = posixpath.normpath(c["config"].get("root", "/"))
         requested = posixpath.normpath(path or root)
         if requested != root and not requested.startswith(root.rstrip("/") + "/"):
             raise ValueError("只能浏览已配置的片库目录")
-        adapter = P115Direct(c["config"]) if c["kind"] == "p115" else CD2(c["config"])
+        adapter = _drive_adapter(c)
         try:
             items = adapter.ls(requested)
             items = sorted(items, key=lambda f: (not f["is_dir"], f["name"].casefold()))
@@ -1052,7 +1151,7 @@ def create_app(
                 "items": items,
             }
         except Exception:
-            raise ValueError("片库暂时无法读取，请检查 115 连接") from None
+            raise ValueError("片库暂时无法读取，请检查网盘连接") from None
         finally:
             adapter.close()
 
@@ -1067,7 +1166,7 @@ def create_app(
             if body.auto_download:
                 c = store.connection(body.downloader_id)
                 if not c or c["kind"] not in DRIVE_KINDS or not c["enabled"]:
-                    raise ValueError("自动下载需要已启用的 115 连接")
+                    raise ValueError("自动下载需要已启用的网盘连接")
             if body.id:
                 old = store.subscription(body.id)
                 if not old:
@@ -1218,11 +1317,95 @@ def create_app(
             final_resp = poster_response(path)
             return final_resp or JSONResponse({"detail": "海报暂时无法获取"}, status_code=502)
 
-    def _active_drive(conns_list=None):
+    def _resolve_mode(all_conns=None) -> str:
+        conns = list(all_conns) if all_conns is not None else store.connections()
+        drives = [c for c in conns if c["kind"] in DRIVE_KINDS and c["enabled"]]
+        stored = store.get_setting("mode", "")
+        has_p115 = any(c["kind"] == "p115" for c in drives)
+        has_baidu = any(c["kind"] == "baidu" for c in drives)
+        has_cd2 = any(c["kind"] == "cd2" for c in drives)
+        if stored == "magnet":
+            return "magnet"
+        if stored == "baidu":
+            if has_baidu:
+                return "baidu"
+            return "115" if (has_p115 or has_cd2) else "magnet"
+        if stored == "115":
+            if has_p115 or has_cd2:
+                return "115"
+            return "baidu" if has_baidu else "115"
+        if has_p115:
+            return "115"
+        if has_baidu:
+            return "baidu"
+        if has_cd2:
+            return "115"
+        return "magnet"
+
+    def _active_drive(conns_list=None, mode=None):
         all_conns = conns_list if conns_list is not None else store.connections()
         conns = [c for c in all_conns if c["kind"] in DRIVE_KINDS and c["enabled"]]
-        p115s = [c for c in conns if c["kind"] == "p115"]
-        return p115s[0] if p115s else (conns[0] if conns else None)
+        active_mode = _resolve_mode(all_conns) if mode is None else mode
+        if active_mode == "baidu":
+            return next((c for c in conns if c["kind"] == "baidu"), None)
+        if active_mode == "115":
+            return next((c for c in conns if c["kind"] == "p115"), None) or next(
+                (c for c in conns if c["kind"] == "cd2"), None
+            )
+        for kind in ("p115", "baidu", "cd2"):
+            found = next((c for c in conns if c["kind"] == kind), None)
+            if found:
+                return found
+        return None
+
+    def _drive_adapter(connection):
+        if connection["kind"] == "p115":
+            return P115Direct(connection["config"])
+        if connection["kind"] == "baidu":
+            return BaiduPan(connection["config"])
+        return CD2(connection["config"])
+
+    def _baidu_connection(private: bool = True):
+        for c in store.connections(private=private):
+            if c["kind"] == "baidu" and c.get("enabled"):
+                return c
+        return None
+
+    def _drive_folder_listing(connection, path: str):
+        norm_path = normalize_cloud_path(path, default="/")
+        adapter = _drive_adapter(connection)
+        try:
+            raw_items = (
+                adapter.ls_dirs(norm_path) if hasattr(adapter, "ls_dirs") else adapter.ls(norm_path)
+            )
+            items = [x for x in raw_items if x.get("is_dir")]
+            items.sort(key=lambda x: x["name"].casefold())
+            return {
+                "path": norm_path,
+                "current_root": connection["config"].get("root", "/Cue影音"),
+                "folders": items,
+            }
+        finally:
+            adapter.close()
+
+    def _drive_folder_save(connection, root: str, create: bool):
+        norm_root = normalize_cloud_path(root, default="/Cue影音")
+        if connection.get("broken"):
+            raise ValueError("网盘连接无效，请重新绑定")
+        if create:
+            adapter = _drive_adapter(connection)
+            try:
+                adapter.prepare(norm_root)
+            finally:
+                adapter.close()
+        with engine.lock:
+            latest = store.connection(connection["id"], private=True)
+            if not latest or latest.get("broken"):
+                raise ValueError("网盘连接已解绑或变更，请重新保存")
+            cfg = dict(latest["config"], root=norm_root)
+            return store.save_connection(
+                {"id": latest["id"], "name": latest["name"], "kind": latest["kind"], "config": cfg, "enabled": True}
+            )
 
     shortcut_file = Path(__file__).parent / "shortcuts" / "cue.shortcut"
     lan_ip_cache: dict[str, object] = {"ts": 0.0, "ip": ""}
@@ -1293,6 +1476,7 @@ def create_app(
                 "mode": "magnet",
                 "setup_done": True,
                 "has_115": False,
+                "has_baidu": False,
                 "has_source": has_source,
                 "drive": None,
                 "sources": [],
@@ -1304,12 +1488,12 @@ def create_app(
             }
         conns = store.connections()
         sources = [c for c in conns if c["kind"] not in DRIVE_KINDS and c["enabled"]]
-        drive = _active_drive(conns)
         subs = store.subscriptions()
-        mode = store.get_setting("mode", "")
-        if not mode:
-            mode = "115" if drive else ""
-        setup_done = store.get_setting("setup_done", "") == "1" or bool(drive) or mode == "magnet"
+        mode = _resolve_mode(conns)
+        drive = _active_drive(conns, mode)
+        has_115 = any(c["kind"] in ("p115", "cd2") and c["enabled"] for c in conns)
+        has_baidu = any(c["kind"] == "baidu" and c["enabled"] for c in conns)
+        setup_done = store.get_setting("setup_done", "") == "1" or bool(drive)
         wl = []
         for row in store.watchlist():
             cover = row.pop("cover", "")
@@ -1323,9 +1507,10 @@ def create_app(
             "lan_url": _compute_lan_url(request),
             "remote_password_enabled": store.has_remote_password(),
             "is_external_request": _is_external,
-            "mode": mode or ("115" if drive else "magnet"),
+            "mode": mode,
             "setup_done": setup_done,
-            "has_115": bool(drive),
+            "has_115": has_115,
+            "has_baidu": has_baidu,
             "has_source": has_source,
             "drive": drive,
             "sources": sources,
@@ -1387,10 +1572,10 @@ def create_app(
             store.set_setting("mode", body.mode)
             if body.setup_done:
                 store.set_setting("setup_done", "1")
-            drive = _active_drive()
+            drive = _active_drive(mode=body.mode)
             for old_sub in store.subscriptions():
                 sub = dict(old_sub)
-                if body.mode == "115" and drive:
+                if body.mode in ("115", "baidu") and drive:
                     sub["auto_download"] = True
                     sub["downloader_id"] = drive["id"]
                     promote_drive_id = drive["id"]
@@ -1407,9 +1592,9 @@ def create_app(
         _guard_demo()
         uid = extract_douban_user_id(body.input)
         with engine.lock:
-            drive = _active_drive()
-            mode = store.get_setting("mode", "") or ("115" if drive else "magnet")
-            auto_dl = bool(drive) and mode == "115"
+            mode = _resolve_mode()
+            drive = _active_drive(mode=mode)
+            auto_dl = bool(drive) and mode in ("115", "baidu")
             subs = store.subscriptions()
             if subs and subs[0]["user_id"] == uid:
                 sub = store.save_subscription(
@@ -1458,9 +1643,117 @@ def create_app(
         _guard_demo()
         with engine.lock:
             store.unbind_p115()
-            if not _active_drive():
+            remaining = [c for c in store.connections() if c["kind"] in DRIVE_KINDS and c["enabled"]]
+            if not remaining:
                 store.set_setting("mode", "magnet")
+            elif store.get_setting("mode", "") == "115":
+                store.set_setting("mode", "baidu" if any(c["kind"] == "baidu" for c in remaining) else "115")
         return cue_state(request)
+
+    @app.post("/api/baidu/connection")
+    def api_baidu_save(body: BaiduConnectBody):
+        _guard_demo()
+        existing = _baidu_connection(private=True)
+        cid = existing["id"] if existing else "baidu-direct"
+        root = body.root.strip() or (existing["config"].get("root", "/Cue影音") if existing else "/Cue影音")
+        root = normalize_cloud_path(root, default="/Cue影音")
+        cfg = dict(existing["config"]) if existing else {}
+        new_cookie = _baidu_cookie_from_body(body, cfg.get("cookie", ""))
+        if new_cookie:
+            cfg["cookie"] = new_cookie
+        if body.account.strip():
+            cfg["account"] = body.account.strip()
+        cfg["root"] = root
+        with engine.lock:
+            conn = store.save_connection(
+                {
+                    "id": cid,
+                    "name": "百度网盘（实验性）",
+                    "kind": "baidu",
+                    "config": cfg,
+                    "enabled": True,
+                }
+            )
+            if not any(c["kind"] in DRIVE_KINDS and c["enabled"] for c in store.connections() if c["id"] != cid):
+                store.set_setting("mode", "baidu")
+                store.set_setting("setup_done", "1")
+                promote_drive_id = cid
+                for old_sub in store.subscriptions():
+                    sub = dict(old_sub)
+                    sub["auto_download"] = True
+                    sub["downloader_id"] = cid
+                    store.save_subscription(sub)
+            else:
+                promote_drive_id = ""
+        if promote_drive_id:
+            engine.promote_ready_magnets_to_drive(promote_drive_id)
+            engine.trigger_search_async()
+        return {"ok": True, "connection": conn}
+
+    @app.post("/api/baidu/test")
+    def api_baidu_test(body: BaiduConnectBody):
+        _guard_demo()
+        existing = _baidu_connection(private=True)
+        cfg = dict(existing["config"]) if existing else {}
+        new_cookie = _baidu_cookie_from_body(body, cfg.get("cookie", ""))
+        if new_cookie:
+            cfg["cookie"] = new_cookie
+        if body.account.strip():
+            cfg["account"] = body.account.strip()
+        if body.root.strip():
+            cfg["root"] = body.root.strip()
+        adapter = None
+        try:
+            adapter = BaiduPan(cfg)
+            info = adapter.user_info()
+            rem = f"，剩余空间 {info['space_remain']}" if info.get("space_remain") else ""
+            return {
+                "ok": True,
+                "message": f"已连上百度网盘（{info['account']}）{rem}；实验性非官方接口，可能随平台变更失效",
+            }
+        except Exception as exc:
+            msg = str(exc) if is_safe_user_error(exc) else "连接测试失败，请检查网络与登录状态"
+            raise ValueError(msg) from None
+        finally:
+            if adapter:
+                adapter.close()
+
+    @app.delete("/api/baidu/connection")
+    def api_baidu_unbind(request: Request):
+        _guard_demo()
+        with engine.lock:
+            store.unbind_baidu()
+            remaining = [c for c in store.connections() if c["kind"] in DRIVE_KINDS and c["enabled"]]
+            if not remaining:
+                store.set_setting("mode", "magnet")
+            elif store.get_setting("mode", "") == "baidu":
+                if any(c["kind"] in ("p115", "cd2") for c in remaining):
+                    store.set_setting("mode", "115")
+                else:
+                    store.set_setting("mode", "magnet")
+        return cue_state(request)
+
+    @app.get("/api/baidu/folders")
+    def api_baidu_folders(path: str = "/"):
+        _guard_demo()
+        drive = _baidu_connection(private=False)
+        if not drive:
+            raise ValueError("尚未绑定百度网盘（实验性）")
+        full = store.connection(drive["id"], private=True)
+        if not full or full.get("broken"):
+            raise ValueError("百度网盘连接无效，请重新绑定")
+        return _drive_folder_listing(full, path)
+
+    @app.post("/api/baidu/folder")
+    def api_baidu_set_folder(body: P115FolderBody):
+        _guard_demo()
+        drive = _baidu_connection(private=False)
+        if not drive:
+            raise ValueError("尚未绑定百度网盘（实验性）")
+        full = store.connection(drive["id"], private=True)
+        if not full or full.get("broken"):
+            raise ValueError("百度网盘连接无效，请重新绑定")
+        return _drive_folder_save(full, body.root, body.create)
 
     @app.post("/api/115/qr/start")
     def api_115_qr_start(body: QrStartBody | None = None):
@@ -1517,47 +1810,30 @@ def create_app(
     @app.get("/api/115/folders")
     def api_115_folders(path: str = "/"):
         _guard_demo()
-        drive = _active_drive()
+        conns = [c for c in store.connections() if c["kind"] in DRIVE_KINDS and c["enabled"]]
+        drive = next((c for c in conns if c["kind"] == "p115"), None) or next(
+            (c for c in conns if c["kind"] == "cd2"), None
+        ) or _active_drive(conns)
         if not drive:
-            raise ValueError("尚未绑定 115 网盘")
+            raise ValueError("尚未绑定可用的网盘")
         full = store.connection(drive["id"], private=True)
-        norm_path = normalize_cloud_path(path, default="/")
-        is_p115 = full["kind"] == "p115"
-        adapter = P115Direct(full["config"]) if is_p115 else CD2(full["config"])
-        try:
-            raw_items = (
-                adapter.ls_dirs(norm_path) if hasattr(adapter, "ls_dirs") else adapter.ls(norm_path)
-            )
-            items = [x for x in raw_items if x.get("is_dir")]
-            items.sort(key=lambda x: x["name"].casefold())
-            return {"path": norm_path, "current_root": full["config"].get("root", "/Cue影音"), "folders": items}
-        finally:
-            adapter.close()
+        if not full or full.get("broken"):
+            raise ValueError("网盘连接无效，请重新绑定")
+        return _drive_folder_listing(full, path)
 
     @app.post("/api/115/folder")
     def api_115_set_folder(body: P115FolderBody):
         _guard_demo()
-        drive = _active_drive()
+        conns = [c for c in store.connections() if c["kind"] in DRIVE_KINDS and c["enabled"]]
+        drive = next((c for c in conns if c["kind"] == "p115"), None) or next(
+            (c for c in conns if c["kind"] == "cd2"), None
+        ) or _active_drive(conns)
         if not drive:
-            raise ValueError("尚未绑定 115 网盘")
-        root = normalize_cloud_path(body.root, default="/Cue影音")
+            raise ValueError("尚未绑定可用的网盘")
         full = store.connection(drive["id"], private=True)
         if not full or full.get("broken"):
-            raise ValueError("115 连接无效，请重新扫码绑定")
-        if body.create:
-            adapter = P115Direct(full["config"]) if full["kind"] == "p115" else CD2(full["config"])
-            try:
-                adapter.prepare(root)
-            finally:
-                adapter.close()
-        with engine.lock:
-            latest = store.connection(drive["id"], private=True)
-            if not latest or latest.get("broken"):
-                raise ValueError("115 连接已解绑或变更，请重新保存")
-            cfg = dict(latest["config"], root=root)
-            return store.save_connection(
-                {"id": latest["id"], "name": latest["name"], "kind": latest["kind"], "config": cfg, "enabled": True}
-            )
+            raise ValueError("网盘连接无效，请重新绑定")
+        return _drive_folder_save(full, body.root, body.create)
 
     @app.post("/api/cue/shortcut")
     async def api_cue_shortcut(request: Request, format: str = "json"):
@@ -1650,22 +1926,28 @@ def create_app(
             clean_title = clean_folder_title(chosen.get("title") or matched_query)
             res_num = int(chosen.get("resolution") or 0)
             res_label = "4K UHD" if res_num >= 2160 else (f"{res_num}P" if res_num >= 720 else "高清")
-            drive = None if is_demo else _active_drive()
             saved_mode = "" if is_demo else store.get_setting("mode", "")
-            mode = "magnet" if is_demo else (saved_mode or ("115" if drive else "magnet"))
+            mode = "magnet" if is_demo else _resolve_mode()
+            drive = None if is_demo else _active_drive(mode=mode)
 
-            if not is_demo and auto_enq and mode == "115" and drive:
+            if not is_demo and auto_enq and mode in ("115", "baidu") and drive:
+                is_baidu = drive["kind"] == "baidu"
+                drive_label = "百度网盘（实验性）" if is_baidu else "115"
                 try:
                     task = engine.enqueue_resource(chosen["id"], drive["id"])
                     engine.wake()
                 except Exception as exc:
-                    return _err_out(str(exc) if is_safe_user_error(exc) else "提交 115 离线任务失败")
-                msg = f"已自动入库 115：《{clean_title}》（{res_label}）"
+                    return _err_out(
+                        str(exc) if is_safe_user_error(exc) else f"提交 {drive_label} 离线任务失败"
+                    )
+                msg = f"已自动入库 {drive_label}：《{clean_title}》（{res_label}）"
+                if is_baidu:
+                    msg += "（实验性非官方接口，可到任务页核对）"
                 if as_text:
                     return Response(msg, media_type="text/plain; charset=utf-8")
                 return {
                     "ok": True,
-                    "action": "queued_115",
+                    "action": "queued_baidu" if is_baidu else "queued_115",
                     "query": matched_query,
                     "title": clean_title,
                     "resource_name": chosen.get("name") or clean_title,
@@ -1679,8 +1961,9 @@ def create_app(
                 mag = chosen.get("magnet") or engine.resolve(chosen["id"])
             except Exception as exc:
                 return _err_out(str(exc) if is_safe_user_error(exc) else "提取高清磁力链失败")
-            if not is_demo and auto_enq and saved_mode == "115" and not drive:
-                msg = f"尚未连接 115 网盘，已改为提取《{clean_title}》（{res_label}）高清磁力链"
+            if not is_demo and auto_enq and saved_mode in ("115", "baidu") and not drive:
+                wanted = "百度网盘（实验性）" if saved_mode == "baidu" else "115 网盘"
+                msg = f"尚未连接 {wanted}，已改为提取《{clean_title}》（{res_label}）高清磁力链"
             else:
                 msg = f"已找到《{clean_title}》（{res_label}）高清磁力链"
             if as_text:
@@ -1730,7 +2013,11 @@ def create_app(
             "connections": [
                 {
                     "kind": c["kind"],
-                    "name": "115 网盘" if c["kind"] == "p115" else c["name"],
+                    "name": (
+                        "115 网盘"
+                        if c["kind"] == "p115"
+                        else ("百度网盘（实验性）" if c["kind"] == "baidu" else c["name"])
+                    ),
                     "enabled": bool(c["enabled"]),
                     "root": c["config"].get("root", ""),
                 }
@@ -1744,7 +2031,15 @@ def create_app(
 
     @app.get("/")
     def index():
-        return FileResponse(static / "index.html")
+        digest = hashlib.sha256()
+        for name in ("app.js", "style.css"):
+            try:
+                digest.update((static / name).read_bytes())
+            except OSError:
+                pass
+        html = (static / "index.html").read_text(encoding="utf-8")
+        html = html.replace("__ASSET_VERSION__", digest.hexdigest()[:12])
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     app.mount("/static", StaticFiles(directory=static), name="static")
     app.add_middleware(_CollapseSlashesMiddleware)

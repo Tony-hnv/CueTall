@@ -10,6 +10,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .cd2 import CD2
+from .baidu import BaiduAuthError, BaiduBusyError, BaiduPan, BaiduVcodeError
 from .connectors import (
     AlistSource,
     DoubanRateLimitError,
@@ -22,7 +23,7 @@ from .connectors import (
 from .core import is_safe_user_error, normalize_magnet
 from .p115 import P115AuthError, P115Direct
 
-DRIVE_KINDS = ("p115", "cd2")
+DRIVE_KINDS = ("p115", "baidu", "cd2")
 DEFAULT_PUBLIC_GATEWAY = "https://cue-api.nyork.cn"
 BUILTIN_SOURCE_ID = "builtin-gateway"
 
@@ -30,11 +31,21 @@ BUILTIN_SOURCE_ID = "builtin-gateway"
 def _default_downloader(connection):
     if connection["kind"] == "p115":
         return P115Direct(connection["config"])
+    if connection["kind"] == "baidu":
+        return BaiduPan(connection["config"])
     return CD2(connection["config"])
+
+
+def _drive_label(kind: str) -> str:
+    return {"p115": "115", "baidu": "百度网盘（实验性）", "cd2": "CD2"}.get(kind, "云端下载")
 
 
 class Engine:
     SEARCH_CACHE_TTL = 120.0
+    # Keep background watchlist searches bounded so a large initial backlog cannot
+    # block the queue worker from claiming newly retried/submitted tasks.
+    SEARCH_WAITING_MAX_PER_PASS = 3
+    SEARCH_WAITING_TIME_BUDGET = 8.0
 
     def __init__(self, store, downloader_factory=None, default_gateway: str = ""):
         self.store = store
@@ -47,6 +58,7 @@ class Engine:
         self._syncing_sids: set[str] = set()
         self._search_cache: dict[tuple, tuple[float, list[dict]]] = {}
         self._verify_retries: dict[str, int] = {}
+        self._vcode_challenges: dict[str, dict] = {}
         self._last_auth_event_ts = 0.0
         self.stop_event = threading.Event()
         self.wake_event = threading.Event()
@@ -194,13 +206,14 @@ class Engine:
         if not downloader_id:
             choices = [c for c in self.store.connections() if c["kind"] in DRIVE_KINDS and c["enabled"]]
             if choices:
-                # Prefer native p115 over cd2 if both exist
-                p115s = [c for c in choices if c["kind"] == "p115"]
-                downloader_id = (p115s[0] if p115s else choices[0])["id"]
+                # Prefer native p115 over baidu / cd2 if multiple exist
+                rank = {"p115": 0, "baidu": 1, "cd2": 2}
+                choices.sort(key=lambda c: rank.get(c["kind"], 9))
+                downloader_id = choices[0]["id"]
         item = self.store.resource(rid)
         c = self.store.connection(downloader_id, private=True)
         if not item or not c or c["kind"] not in DRIVE_KINDS or not c["enabled"]:
-            raise ValueError("请选择有效资源和已启用的 115 连接")
+            raise ValueError("请选择有效资源和已启用的网盘连接")
         return self.store.enqueue(item["title"], self.resolve(rid), c["id"], c["config"].get("root", "/Cue影音"))
 
     def tick(self):
@@ -235,16 +248,13 @@ class Engine:
                 remote = self.downloader_factory(connection)
                 remote.prepare(task["folder"])
             except Exception as exc:
-                if isinstance(exc, P115AuthError):
+                if isinstance(exc, (P115AuthError, BaiduAuthError)):
                     self._report_auth_expired(str(exc))
                 if is_safe_user_error(exc):
                     msg = str(exc)
                 else:
-                    msg = (
-                        "准备 115 目录失败，请检查扫码登录态与目录权限"
-                        if connection and connection.get("kind") == "p115"
-                        else "准备目录失败；请检查 CD2 连接和目录权限"
-                    )
+                    kind = connection.get("kind") if connection else ""
+                    msg = f"准备{_drive_label(kind)}目录失败，请检查连接登录态与目录权限"
                 with self.lock:
                     self.store.update_task(task["id"], status="failed", message=msg)
             else:
@@ -254,15 +264,38 @@ class Engine:
                         self.store.update_task(
                             task["id"], status="submitted", message="已提交到离线队列，等待远端下载"
                         )
+                except BaiduVcodeError as exc:
+                    with self.lock:
+                        self._vcode_challenges[task["id"]] = {
+                            "vcode": exc.vcode,
+                            "img_url": exc.img_url,
+                            "save_path": exc.save_path,
+                            "selected": exc.selected,
+                            "created": time.time(),
+                        }
+                        self.store.update_task(
+                            task["id"],
+                            status="needs_vcode",
+                            message="百度网盘要求输入验证码，请在任务列表中输入图中字符后继续提交",
+                        )
+                    break
+                except BaiduBusyError as exc:
+                    # Keep the task in the local queue and retry after an active Baidu
+                    # offline task finishes; do not misreport this as expired login state.
+                    with self.lock:
+                        self.store.update_task(
+                            task["id"], status="queued", message=str(exc).strip()
+                        )
+                    break
                 except Exception as exc:
-                    if isinstance(exc, P115AuthError):
+                    if isinstance(exc, (P115AuthError, BaiduAuthError)):
                         self._report_auth_expired(str(exc))
                     if is_safe_user_error(exc):
                         with self.lock:
                             self.store.update_task(
                                 task["id"],
                                 status="failed",
-                                message=str(exc).strip() or "115 离线添加失败，请检查配额或登录状态",
+                                message=str(exc).strip() or "离线添加失败，请检查配额或登录状态",
                             )
                     else:
                         with self.lock:
@@ -308,7 +341,7 @@ class Engine:
                         if files:
                             self._verify_retries.pop(task["id"], None)
                             done_msg = (
-                                "115 离线已完成（命中既有离线目录媒体文件）"
+                                f"{_drive_label(connection.get('kind', ''))}离线已完成（命中既有离线目录媒体文件）"
                                 if fallback_from_existing
                                 else "远端下载完成，媒体文件已验证"
                             )
@@ -337,14 +370,16 @@ class Engine:
                         )
                     elif status["status"] == "error":
                         self._verify_retries.pop(task["id"], None)
-                        err_msg = (
-                            "115 离线下载失败，可稍后重试"
-                            if connection.get("kind") == "p115"
-                            else "远端下载失败，请先处理 CD2 中的失败任务再重试"
-                        )
+                        kind = connection.get("kind") or ""
+                        if kind == "p115":
+                            err_msg = "115 离线下载失败，可稍后重试"
+                        elif kind == "baidu":
+                            err_msg = "百度网盘离线下载失败，请到网盘核对任务或稍后重试"
+                        else:
+                            err_msg = "远端下载失败，请先处理 CD2 中的失败任务再重试"
                         self._safe_update_polled_task(task["id"], status="failed", message=err_msg)
-                except P115AuthError as exc:
-                    msg = str(exc) or "115 登录态已过期，请重新扫码绑定"
+                except (P115AuthError, BaiduAuthError) as exc:
+                    msg = str(exc) or "网盘登录态已过期，请重新绑定"
                     self._report_auth_expired(msg)
                     self._safe_update_polled_task(task["id"], message=msg)
                 except Exception as exc:
@@ -359,6 +394,116 @@ class Engine:
                 rem_obj = rem_pair[0]
                 if rem_obj and hasattr(rem_obj, "close"):
                     rem_obj.close()
+
+    def clear_vcode_challenge(self, tid: str) -> None:
+        with self.lock:
+            self._vcode_challenges.pop(tid, None)
+
+    def _get_vcode_challenge(self, tid: str) -> dict | None:
+        challenge = self._vcode_challenges.get(tid)
+        if not challenge:
+            return None
+        if time.time() - float(challenge.get("created", 0)) > 900:
+            self._vcode_challenges.pop(tid, None)
+            return None
+        return dict(challenge)
+
+    def vcode_image(self, tid: str) -> tuple[bytes, str]:
+        task = self.store.task(tid)
+        if not task or task["status"] != "needs_vcode":
+            raise ValueError("当前任务不需要验证码")
+        with self.lock:
+            challenge = self._get_vcode_challenge(tid)
+        if not challenge:
+            raise ValueError("验证码已失效，请点击换一张或重新提交任务")
+        connection = self.store.connection(task["downloader_id"], private=True)
+        if not connection or not connection["enabled"]:
+            raise ValueError("下载连接不可用或已停用")
+        remote = self.downloader_factory(connection)
+        try:
+            fetch = getattr(remote, "fetch_vcode_image", None)
+            if fetch is None:
+                raise ValueError("当前下载连接不支持验证码处理")
+            return fetch(challenge["img_url"])
+        finally:
+            if hasattr(remote, "close"):
+                remote.close()
+
+    def submit_vcode(self, tid: str, code: str) -> dict:
+        code = (code or "").strip()
+        if not code:
+            raise ValueError("请输入验证码")
+        with self._tick_lock:
+            task = self.store.task(tid)
+            if not task:
+                raise ValueError("任务不存在")
+            if task["status"] != "needs_vcode":
+                raise ValueError("当前任务不需要验证码")
+            challenge = self._get_vcode_challenge(tid)
+            if not challenge:
+                with self.lock:
+                    self.store.update_task(
+                        tid, status="failed", message="验证码已过期，请点击重试重新申请验证码"
+                    )
+                return {
+                    "ok": False,
+                    "message": "验证码已过期，请点击重试重新申请验证码",
+                    "task": self.store.task(tid),
+                }
+            connection = self.store.connection(task["downloader_id"], private=True)
+            if not connection or not connection["enabled"]:
+                self.clear_vcode_challenge(tid)
+                with self.lock:
+                    self.store.update_task(tid, status="failed", message="下载连接不可用或已停用")
+                return {"ok": False, "message": "下载连接不可用或已停用", "task": self.store.task(tid)}
+            remote = self.downloader_factory(connection)
+            try:
+                submit = getattr(remote, "submit_with_vcode", None)
+                if submit is None:
+                    raise ValueError("当前下载连接不支持验证码处理")
+                submit(task["magnet"], task["folder"], challenge, code)
+                with self.lock:
+                    self._vcode_challenges.pop(tid, None)
+                    self.store.update_task(
+                        tid,
+                        status="submitted",
+                        progress=0,
+                        message="验证码已通过，已提交到离线队列，等待远端下载",
+                    )
+                return {"ok": True, "message": "验证码通过，已提交到百度网盘", "task": self.store.task(tid)}
+            except BaiduVcodeError as exc:
+                with self.lock:
+                    self._vcode_challenges[tid] = {
+                        "vcode": exc.vcode,
+                        "img_url": exc.img_url,
+                        "save_path": exc.save_path,
+                        "selected": exc.selected,
+                        "created": time.time(),
+                    }
+                    self.store.update_task(tid, message="验证码不正确或已过期，请重新输入图中字符")
+                return {
+                    "ok": False,
+                    "message": "验证码不正确或已过期，请重新输入",
+                    "task": self.store.task(tid),
+                }
+            except BaiduBusyError as exc:
+                with self.lock:
+                    self._vcode_challenges.pop(tid, None)
+                    self.store.update_task(tid, status="queued", message=str(exc).strip())
+                self.wake()
+                return {"ok": False, "message": str(exc).strip(), "task": self.store.task(tid)}
+            except Exception as exc:
+                with self.lock:
+                    self._vcode_challenges.pop(tid, None)
+                if isinstance(exc, (P115AuthError, BaiduAuthError)):
+                    self._report_auth_expired(str(exc))
+                msg = str(exc).strip() if is_safe_user_error(exc) else "验证码提交失败，请稍后重试"
+                with self.lock:
+                    self.store.update_task(tid, status="failed", message=msg or "验证码提交失败")
+                return {"ok": False, "message": msg or "验证码提交失败", "task": self.store.task(tid)}
+            finally:
+                if hasattr(remote, "close"):
+                    remote.close()
 
     def ingest(self, sid, items, snapshot=None, finalize_init: bool = True, nickname: str = ""):
         sub = self.store.subscription(sid)
@@ -640,13 +785,16 @@ class Engine:
         if not self._search_waiting_lock.acquire(blocking=False):
             return
         try:
-            while self._search_pending and not self.stop_event.is_set():
-                self._search_pending = False
-                self._search_waiting_inner()
+            if self.stop_event.is_set():
+                return
+            self._search_pending = False
+            self._search_waiting_inner()
         finally:
             self._search_waiting_lock.release()
 
     def _search_waiting_inner(self):
+        started = time.monotonic()
+        searched = 0
         drive_conns = [c for c in self.store.connections() if c["kind"] in DRIVE_KINDS and c["enabled"]]
         drive_ids = {c["id"] for c in drive_conns}
         mode = self.store.get_setting("mode", "") or ("115" if drive_conns else "magnet")
@@ -663,6 +811,12 @@ class Engine:
             want_auto_dl = bool(sub.get("auto_download")) and bool(drive_conns)
             if not want_auto_dl and not magnet_mode:
                 continue
+            if (
+                searched >= self.SEARCH_WAITING_MAX_PER_PASS
+                or time.monotonic() - started >= self.SEARCH_WAITING_TIME_BUDGET
+            ):
+                break
+            searched += 1
             search_res = self.search(item["title"])
             items_found = search_res.get("items") or []
             had_error = bool(search_res.get("errors")) and not items_found

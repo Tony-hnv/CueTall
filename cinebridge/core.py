@@ -243,6 +243,28 @@ def normalize_cloud_path(raw: str, default: str = "/Cue影音") -> str:
     return "/" if not stripped else posixpath.normpath("/" + stripped)
 
 
+def normalize_baidu_cookie(raw: str) -> str:
+    """Normalize a Baidu cookie assembled from the BDUSS and STOKEN fields."""
+    cookie = str(raw or "").strip()
+    if not cookie or len(cookie) > 20000 or "\x00" in cookie:
+        raise ValueError("请填写百度网盘 BDUSS 和 STOKEN")
+    if any(ch in cookie for ch in ("\r", "\n")):
+        raise ValueError("BDUSS 和 STOKEN 须为单行文本")
+    pairs: dict[str, str] = {}
+    normalized_parts: list[str] = []
+    for part in cookie.split(";"):
+        key, sep, value = part.strip().partition("=")
+        key, value = key.strip(), value.strip()
+        if sep and key and value:
+            pairs[key.upper()] = value
+            normalized_parts.append(f"{key}={value}")
+    missing = [name for name in ("BDUSS", "STOKEN") if not pairs.get(name)]
+    if missing:
+        raise ValueError(f"百度网盘凭证缺少 {' 和 '.join(missing)}")
+    cookie = "; ".join(normalized_parts)
+    return cookie
+
+
 def normalize_magnet(value: str) -> tuple[str, str]:
     if not isinstance(value, str):
         raise ValueError("需要有效的 BitTorrent v1 磁力链接")
@@ -622,7 +644,7 @@ class Store:
 
         cid = obj.get("id") or uuid.uuid4().hex
         kind = obj["kind"]
-        if kind not in ("alist", "json", "cd2", "gateway", "p115"):
+        if kind not in ("alist", "json", "cd2", "gateway", "p115", "baidu"):
             raise ValueError("未知连接类型")
         with self.write_db() as db:
             config = dict(obj.get("config", {}))
@@ -634,6 +656,10 @@ class Store:
                         for field in ("cookie", "account", "uid"):
                             if not config.get(field):
                                 config[field] = old["config"].get(field, "")
+                    elif kind == "baidu":
+                        for field in ("cookie", "account"):
+                            if not config.get(field):
+                                config[field] = old["config"].get(field, "")
                     else:
                         for field in ("token",) if kind == "gateway" else ("token", "username", "password"):
                             if not config.get(field):
@@ -642,6 +668,10 @@ class Store:
                 if not config.get("cookie"):
                     raise ValueError("请先用 115 App 扫码登录")
                 config["root"] = normalize_cloud_path(config.get("root"), default="/Cue影音")
+            elif kind == "baidu":
+                config["cookie"] = normalize_baidu_cookie(config.get("cookie") or "")
+                config["root"] = normalize_cloud_path(config.get("root"), default="/Cue影音")
+                config["account"] = str(config.get("account") or "").strip()[:80]
             else:
                 url = urlsplit(config.get("url", ""))
                 if (
@@ -791,7 +821,7 @@ class Store:
                 )
                 db.execute("DELETE FROM connections WHERE id=?", (cid,))
             fallback_row = db.execute(
-                "SELECT id FROM connections WHERE kind IN ('p115','cd2') AND enabled=1 ORDER BY rowid LIMIT 1"
+                "SELECT id FROM connections WHERE kind IN ('p115','baidu','cd2') AND enabled=1 ORDER BY rowid LIMIT 1"
             ).fetchone()
             fallback_drive_id = fallback_row[0] if fallback_row else ""
             for (raw_sub,) in db.execute("SELECT data FROM subscriptions ORDER BY rowid").fetchall():
@@ -807,6 +837,49 @@ class Store:
                         sub["downloader_id"] = ""
                     db.execute("UPDATE subscriptions SET data=? WHERE id=?", (json.dumps(sub), sub["id"]))
         return p115_ids
+
+    def unbind_baidu(self):
+        now = time.time()
+        with self.write_db() as db:
+            baidu_ids = [
+                r[0] for r in db.execute("SELECT id FROM connections WHERE kind='baidu'").fetchall()
+            ]
+            for cid in baidu_ids:
+                active_tids = [
+                    r[0]
+                    for r in db.execute(
+                        "SELECT id FROM tasks WHERE downloader_id=? AND status NOT IN ('completed','cancelled')",
+                        (cid,),
+                    ).fetchall()
+                ]
+                for tid in active_tids:
+                    db.execute(
+                        "UPDATE watchlist SET task_id=NULL, status='baseline' WHERE task_id=? AND status='queued'",
+                        (tid,),
+                    )
+                db.execute(
+                    "UPDATE tasks SET status='cancelled',message='已解绑百度网盘连接',updated=? "
+                    "WHERE downloader_id=? AND status NOT IN ('completed','cancelled')",
+                    (now, cid),
+                )
+                db.execute("DELETE FROM connections WHERE id=?", (cid,))
+            fallback_row = db.execute(
+                "SELECT id FROM connections WHERE kind IN ('p115','baidu','cd2') AND enabled=1 ORDER BY rowid LIMIT 1"
+            ).fetchone()
+            fallback_drive_id = fallback_row[0] if fallback_row else ""
+            for (raw_sub,) in db.execute("SELECT data FROM subscriptions ORDER BY rowid").fetchall():
+                try:
+                    sub = json.loads(raw_sub)
+                except ValueError:
+                    continue
+                if sub.get("downloader_id") in baidu_ids or (not fallback_drive_id and sub.get("auto_download")):
+                    if fallback_drive_id and sub.get("auto_download"):
+                        sub["downloader_id"] = fallback_drive_id
+                    else:
+                        sub["auto_download"] = False
+                        sub["downloader_id"] = ""
+                    db.execute("UPDATE subscriptions SET data=? WHERE id=?", (json.dumps(sub), sub["id"]))
+        return baidu_ids
 
     @staticmethod
     def _decode_task(row):
@@ -854,6 +927,9 @@ class Store:
         with self.write_db() as db:
             db.execute(
                 "UPDATE tasks SET status='needs_review',message='服务重启，正在核对远端提交结果' WHERE status='submitting'"
+            )
+            db.execute(
+                "UPDATE tasks SET status='queued',message='服务重启，验证码已失效，正在重新提交' WHERE status='needs_vcode'"
             )
 
     @staticmethod

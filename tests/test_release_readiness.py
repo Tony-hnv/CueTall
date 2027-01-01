@@ -68,10 +68,14 @@ def test_demo_mode_allows_search_and_blocks_all_private_mutations(tmp_path):
     csp = r_home.headers.get("content-security-policy", "")
     assert "script-src 'self'" in csp
     assert "style-src 'self' 'unsafe-inline'" in csp
+    assert "no-store" in r_home.headers.get("cache-control", "")
+    assert "__ASSET_VERSION__" not in r_home.text
+    assert "/static/app.js?v=" in r_home.text
+    assert "/static/app.js?v=2.1.0\"" not in r_home.text
 
     r_js = client.get("/static/app.js")
     assert r_js.status_code == 200
-    assert "max-age=86400" in r_js.headers.get("cache-control", "")
+    assert "no-cache" in r_js.headers.get("cache-control", "")
 
     st = client.get("/api/cue/state").json()
     assert st["demo_mode"] is True
