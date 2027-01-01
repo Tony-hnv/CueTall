@@ -1,0 +1,110 @@
+name: android
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Upload built APK to GitHub Release"
+        type: boolean
+        default: true
+      release_tag:
+        description: "Release tag to upload to (used when publish_release is true)"
+        type: string
+        default: "v2.1.0"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK components
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+      - name: Install Gradle 8.7
+        run: |
+          set -euo pipefail
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o "$RUNNER_TEMP/gradle-8.7-bin.zip"
+          unzip -q "$RUNNER_TEMP/gradle-8.7-bin.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.7/bin" >> "$GITHUB_PATH"
+      - name: Resolve app version
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          text = pathlib.Path("pyproject.toml").read_text(encoding="utf-8")
+          match = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
+          if not match:
+              raise SystemExit("Could not read version from pyproject.toml")
+          version = match.group(1)
+          parts = [int(part) for part in (version.split(".") + ["0", "0", "0"])[:3]]
+          version_code = parts[0] * 10000 + parts[1] * 100 + parts[2]
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              fh.write(f"APP_VERSION={version}\n")
+              fh.write(f"APP_VERSION_CODE={version_code}\n")
+          print(f"Android app version: {version} ({version_code})")
+          PY
+      - name: Build debug APK
+        run: |
+          set -euo pipefail
+          gradle --version
+          cd android
+          gradle assembleDebug --no-daemon \
+            -PversionName="$APP_VERSION" \
+            -PversionCode="$APP_VERSION_CODE"
+      - name: Package and verify APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          APK="dist/CueTall-Android-v${APP_VERSION}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$APK"
+          ls -lh "$APK"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          BADGING=$("$BUILD_TOOLS/aapt" dump badging "$APK")
+          echo "$BADGING" | grep -E "^(package:|application-label:)"
+          echo "$BADGING" | grep -q "package: name='com.cuetall.app'"
+          echo "$BADGING" | grep -q "application-label:'CueTall'"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK" | head -n 12
+          echo "ANDROID_APK_OK: $APK ($(stat -c%s "$APK") bytes)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CueTall-Android
+          path: dist/CueTall-Android-v*.apk
+          if-no-files-found: error
+
+  publish:
+    name: Upload APK to GitHub Release
+    needs: [android]
+    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CueTall-Android
+          path: release-assets
+      - name: Ensure release exists and upload APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "CueTall $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" release-assets/*.apk -R "$GITHUB_REPOSITORY" --clobber

@@ -1,0 +1,34 @@
+plugins {
+    id 'com.android.application'
+}
+
+def appVersionName = project.findProperty('versionName') ?: '2.1.0'
+def appVersionCode = (project.findProperty('versionCode') ?: '20100').toString().toInteger()
+
+android {
+    namespace 'com.cuetall.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.cuetall.app'
+        minSdk 24
+        targetSdk 34
+        versionCode appVersionCode
+        versionName appVersionName
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

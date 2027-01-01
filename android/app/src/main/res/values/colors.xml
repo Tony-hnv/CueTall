@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cue_black">#0C0C0E</color>
+    <color name="cue_dark">#16100B</color>
+    <color name="cue_accent">#C27C38</color>
+    <color name="cue_light">#F5F5F7</color>
+</resources>

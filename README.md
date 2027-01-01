@@ -5,11 +5,11 @@
 > CueTall 是基于 Cue 的独立维护分支，当前版本重点新增并维护百度网盘（实验性）离线入库与内置图片验证码处理。
 
 [![Release](https://img.shields.io/github/v/release/Tony-hnv/CueTall?style=flat-square&label=Release&color=c27c38)](https://github.com/Tony-hnv/CueTall/releases/latest)
-[![Platform](https://img.shields.io/badge/Platform-macOS%20arm64-4a4a4a?style=flat-square)](#macos-桌面版)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20arm64%20%7C%20Android-4a4a4a?style=flat-square)](#android-客户端)
 [![百度网盘](https://img.shields.io/badge/百度网盘-实验性离线入库-06A7FF?style=flat-square)](#百度网盘离线入库实验性)
 [![License](https://img.shields.io/github/license/Tony-hnv/CueTall?style=flat-square&color=3a3a3a)](./LICENSE)
 
-[当前产物](#当前产物与运行方式) · [下载 macOS](#macos-桌面版) · [从源码运行](#从源码运行) · [百度网盘支持](#百度网盘离线入库实验性) · [常见问题](#常见问题)
+[当前产物](#当前产物与运行方式) · [下载 macOS](#macos-桌面版) · [下载 Android](#android-客户端) · [从源码运行](#从源码运行) · [百度网盘支持](#百度网盘离线入库实验性) · [常见问题](#常见问题)
 
 ![Cue — 3D 弧形海报流主舞台与移动端同步界面](./docs/assets/hero-cue-live.webp)
 
@@ -34,9 +34,10 @@
 | 产物 | 说明 | 获取方式 |
 | --- | --- | --- |
 | macOS DMG | v2.1.0，macOS 12+，Apple Silicon（arm64） | [GitHub Releases](https://github.com/Tony-hnv/CueTall/releases/latest) |
+| Android APK | v2.1.0，Android 7.0+，连接 CueTall 服务的 WebView 客户端 | [GitHub Releases](https://github.com/Tony-hnv/CueTall/releases/latest) |
 | 源代码 | Python 3.11+，支持本机运行 | 本仓库 |
 
-> 当前仅维护 macOS（arm64）桌面产物；其他平台请从源码运行或自行构建。
+> GitHub Releases 同时提供 macOS、Android 以及 CI 构建的 fnOS / Windows 资产；其他平台可从源码运行。
 
 ### macOS 桌面版
 
@@ -45,6 +46,15 @@
 - **下载安装包**：[前往 GitHub Releases 下载 `Cue-Mac-v2.1.0.dmg`](https://github.com/Tony-hnv/CueTall/releases/latest)
 - **系统要求**：macOS 12 及以上，Apple Silicon（arm64）
 - **签名说明**：应用已进行 Developer ID 签名；首次启动若被系统拦截，请到「系统设置 → 隐私与安全性」中允许打开。
+
+### Android 客户端
+
+`CueTall-Android-v2.1.0.apk` 是 CueTall 的 Android WebView 客户端，后端仍运行在 macOS / fnOS / Windows 或其他电脑上；手机需与运行 CueTall 的设备处于同一局域网，或填写可访问的 HTTPS 地址。
+
+- **下载安装包**：[前往 GitHub Releases 下载 `CueTall-Android-v2.1.0.apk`](https://github.com/Tony-hnv/CueTall/releases/latest)
+- **系统要求**：Android 7.0 及以上；当前由 GitHub Actions 以 debug 签名构建，适合个人侧载安装
+- **连接方式**：首次启动填写 CueTall 服务地址，例如 `http://192.168.1.10:8766`；已配置反向代理时可填写 `https://` 地址
+- **客户端能力**：支持刷新、更换服务器、网页返回、导入配置时选择文件；下载链接会交给系统浏览器处理
 
 ### 从源码运行
 
