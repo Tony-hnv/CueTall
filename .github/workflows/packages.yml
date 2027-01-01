@@ -118,7 +118,7 @@ jobs:
       - name: Verify Windows package contents
         shell: pwsh
         run: |
-          $zip = Get-Item -LiteralPath "C:\temp\cue-win-build\out\Cue-Windows-x64-v*.zip" | Select-Object -First 1
+          $zip = Get-Item -Path "C:\temp\cue-win-build\out\Cue-Windows-x64-v*.zip" | Select-Object -First 1
           if (-not $zip) { throw "Windows zip not found" }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
