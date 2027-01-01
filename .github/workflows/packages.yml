@@ -1,0 +1,164 @@
+name: packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Upload built packages to GitHub Release"
+        type: boolean
+        default: false
+      release_tag:
+        description: "Release tag to upload to (used when publish_release is true)"
+        type: string
+        default: "v2.1.0"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  fnos:
+    name: Build fnOS package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download fnOS offline wheels
+        run: |
+          mkdir -p packaging/fnos/wheels packaging/fnos/bootstrap
+          python -m pip download --disable-pip-version-check \
+            --dest packaging/fnos/wheels \
+            --platform manylinux2014_x86_64 \
+            --platform manylinux_2_17_x86_64 \
+            --platform manylinux_2_28_x86_64 \
+            --python-version 3.12 \
+            --implementation cp \
+            --abi cp312 \
+            --only-binary=:all: \
+            --no-deps \
+            -r packaging/fnos/requirements-fnos.txt
+          python -m pip download --disable-pip-version-check \
+            --dest packaging/fnos/bootstrap \
+            --only-binary=:all: \
+            --no-deps \
+            pip
+      - name: Build fnOS fpk
+        run: |
+          bash packaging/fnos/build_fpk.sh
+          ls -lh dist/Cue-fnOS-x86_64-*.fpk
+      - name: Verify fnOS package contents
+        run: |
+          python - <<'PY'
+          import gzip, io, tarfile
+          from pathlib import Path
+
+          packages = sorted(Path("dist").glob("Cue-fnOS-x86_64-*.fpk"))
+          assert len(packages) == 1, packages
+          with gzip.open(packages[0], "rb") as gz:
+              with tarfile.open(fileobj=gz, mode="r:") as tf:
+                  names = set(tf.getnames())
+                  assert {"app.tgz", "manifest", "cmd/main", "config/privilege"} <= names
+                  manifest = tf.extractfile("manifest").read().decode("utf-8")
+                  assert "appname                    = cue" in manifest
+                  assert "platform                   = x86" in manifest
+                  app = tf.extractfile("app.tgz").read()
+          with gzip.open(io.BytesIO(app), "rb") as gz:
+              with tarfile.open(fileobj=gz, mode="r:") as tf:
+                  entries = tf.getnames()
+                  assert "server/cinebridge/app.py" in entries
+                  assert "server/cinebridge/baidu.py" in entries
+                  assert "server/fnos_server.py" in entries
+                  wheels = [n for n in entries if n.endswith(".whl")]
+                  assert len(wheels) >= 20, len(wheels)
+                  assert any(n.startswith("wheels/linux_x86_64/grpcio-") for n in wheels)
+                  assert any(n.startswith("wheels/linux_x86_64/cryptography-") for n in wheels)
+                  assert any(n.startswith("bootstrap/pip-") for n in entries)
+          print(f"FNOS_PACKAGE_OK: {packages[0]} ({packages[0].stat().st_size} bytes)")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cue-fnOS-x86_64
+          path: dist/Cue-fnOS-x86_64-*.fpk
+          if-no-files-found: error
+
+  windows:
+    name: Build Windows package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Stage Windows build tree
+        shell: pwsh
+        run: |
+          $work = "C:\temp\cue-win-build"
+          if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path "$work\src", "$work\pkg" | Out-Null
+          Copy-Item -LiteralPath "pyproject.toml" -Destination "$work\src\pyproject.toml"
+          Copy-Item -LiteralPath "requirements.lock" -Destination "$work\src\requirements.lock"
+          Copy-Item -LiteralPath "README.md" -Destination "$work\src\README.md"
+          Copy-Item -LiteralPath "LICENSE" -Destination "$work\src\LICENSE"
+          Copy-Item -LiteralPath "cinebridge" -Destination "$work\src" -Recurse
+          Copy-Item -LiteralPath "packaging\windows\CueTray.cs" -Destination "$work\pkg\CueTray.cs"
+          Copy-Item -LiteralPath "packaging\windows\remote_build.ps1" -Destination "$work\pkg\remote_build.ps1"
+          Copy-Item -LiteralPath "packaging\windows\assets\cue.ico" -Destination "$work\pkg\cue.ico"
+          Get-ChildItem -Path "$work\src\cinebridge" -Directory -Recurse -Force -Filter "__pycache__" | Remove-Item -Recurse -Force
+      - name: Build Windows portable zip
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path "pyproject.toml" -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $lockHash = (Get-FileHash -LiteralPath "requirements.lock" -Algorithm SHA256).Hash.Substring(0, 16).ToLower()
+          Write-Host "Building Cue Windows package version=$version lock=$lockHash"
+          & "C:\temp\cue-win-build\pkg\remote_build.ps1" -Version $version -LockHash $lockHash
+      - name: Verify Windows package contents
+        shell: pwsh
+        run: |
+          $zip = Get-Item -LiteralPath "C:\temp\cue-win-build\out\Cue-Windows-x64-v*.zip" | Select-Object -First 1
+          if (-not $zip) { throw "Windows zip not found" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+          try {
+            $names = $archive.Entries | ForEach-Object { $_.FullName }
+            if ($names -notcontains "Cue/Cue.exe") { throw "Cue/Cue.exe missing" }
+            if ($names -notcontains "Cue/runtime/python.exe") { throw "Cue/runtime/python.exe missing" }
+            if (-not ($names | Where-Object { $_ -like "Cue/runtime/Lib/site-packages/cinebridge/*" })) { throw "cinebridge package missing" }
+            if (-not ($names | Where-Object { $_ -like "Cue/runtime/Lib/site-packages/cryptography/*" })) { throw "cryptography package missing" }
+          } finally {
+            $archive.Dispose()
+          }
+          $exe = Get-Item -LiteralPath "C:\temp\cue-win-build\out\Cue.exe"
+          Write-Host "WINDOWS_PACKAGE_OK: $($zip.Name) ($($zip.Length) bytes), $($exe.Name) ($($exe.Length) bytes)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cue-Windows-x64
+          path: |
+            C:/temp/cue-win-build/out/Cue-Windows-x64-v*.zip
+            C:/temp/cue-win-build/out/Cue.exe
+          if-no-files-found: error
+
+  publish:
+    name: Upload packages to GitHub Release
+    needs: [fnos, windows]
+    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Ensure release exists and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Cue $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" release-assets/*.fpk release-assets/*.zip --clobber
