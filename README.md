@@ -40,7 +40,7 @@
 
 ### macOS 桌面版
 
-无需打开终端、无需安装 Docker 或 Python，下载 `.dmg` 拖入 `Applications` 双击即可常驻右上角菜单栏并自动打开主界面：
+无需打开终端，也无需安装 Python，下载 `.dmg` 拖入 `Applications` 双击即可常驻右上角菜单栏并自动打开主界面：
 
 - **下载安装包**：[前往 GitHub Releases 下载 `Cue-Mac-v2.1.0.dmg`](https://github.com/Tony-hnv/CueTall/releases/latest)
 - **系统要求**：macOS 12 及以上，Apple Silicon（arm64）
