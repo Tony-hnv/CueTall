@@ -158,7 +158,7 @@ jobs:
         run: |
           set -euo pipefail
           ls -lh release-assets
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Cue $TAG" --generate-notes
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Cue $TAG" --generate-notes
           fi
-          gh release upload "$TAG" release-assets/*.fpk release-assets/*.zip --clobber
+          gh release upload "$TAG" release-assets/*.fpk release-assets/*.zip -R "$GITHUB_REPOSITORY" --clobber
