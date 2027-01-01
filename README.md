@@ -5,11 +5,11 @@
 > CueTall 是基于 Cue 的独立维护分支，当前版本重点新增并维护百度网盘（实验性）离线入库与内置图片验证码处理。
 
 [![Release](https://img.shields.io/github/v/release/Tony-hnv/CueTall?style=flat-square&label=Release&color=c27c38)](https://github.com/Tony-hnv/CueTall/releases/latest)
-[![Platform](https://img.shields.io/badge/Platform-macOS%20arm64%20%7C%20Android-4a4a4a?style=flat-square)](#android-客户端)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20arm64%20%7C%20Windows%20x64%20%7C%20fnOS%20x86_64%20%7C%20Android-4a4a4a?style=flat-square)](#当前产物与运行方式)
 [![百度网盘](https://img.shields.io/badge/百度网盘-实验性离线入库-06A7FF?style=flat-square)](#百度网盘离线入库实验性)
 [![License](https://img.shields.io/github/license/Tony-hnv/CueTall?style=flat-square&color=3a3a3a)](./LICENSE)
 
-[当前产物](#当前产物与运行方式) · [下载 macOS](#macos-桌面版) · [下载 Android](#android-客户端) · [从源码运行](#从源码运行) · [百度网盘支持](#百度网盘离线入库实验性) · [常见问题](#常见问题)
+[当前产物](#当前产物与运行方式) · [macOS](#macos-桌面版) · [Windows](#windows-便携版) · [fnOS](#fnos-原生套件) · [Android](#android-客户端) · [从源码运行](#从源码运行) · [百度网盘支持](#百度网盘离线入库实验性) · [常见问题](#常见问题)
 
 ![Cue — 3D 弧形海报流主舞台与移动端同步界面](./docs/assets/hero-cue-live.webp)
 
@@ -31,27 +31,48 @@
 
 ## 当前产物与运行方式
 
-| 产物 | 说明 | 获取方式 |
-| --- | --- | --- |
-| macOS DMG | v2.1.0，macOS 12+，Apple Silicon（arm64） | [GitHub Releases](https://github.com/Tony-hnv/CueTall/releases/latest) |
-| Android APK | v2.1.0，Android 7.0+，连接 CueTall 服务的 WebView 客户端 | [GitHub Releases](https://github.com/Tony-hnv/CueTall/releases/latest) |
-| 源代码 | Python 3.11+，支持本机运行 | 本仓库 |
+| 产物 | 文件名 | 说明 | 获取方式 |
+| --- | --- | --- | --- |
+| macOS DMG | `Cue-Mac-v2.1.0.dmg` | macOS 12+，Apple Silicon（arm64），约 39 MB | [下载](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/Cue-Mac-v2.1.0.dmg) |
+| Windows 便携包 | `Cue-Windows-x64-v2.1.0.zip` | Windows 10/11 x64，内置 Python 3.12 与系统托盘启动器，约 29 MB | [下载](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/Cue-Windows-x64-v2.1.0.zip) |
+| fnOS 套件 | `Cue-fnOS-x86_64-v2.1.0.fpk` | 飞牛 fnOS x86_64 原生套件，内置 Linux 离线依赖，约 22 MB | [下载](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/Cue-fnOS-x86_64-v2.1.0.fpk) |
+| Android 客户端 | `CueTall-Android-v2.1.0.apk` | Android 7.0+，连接 CueTall 服务的 WebView 客户端，约 22 KB | [下载](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/CueTall-Android-v2.1.0.apk) |
+| 源代码 | 本仓库 | Python 3.11+，支持本机运行或其他平台自行构建 | [查看源码](#从源码运行) |
 
-> GitHub Releases 同时提供 macOS、Android 以及 CI 构建的 fnOS / Windows 资产；其他平台可从源码运行。
+> v2.1.0 当前 Release 提供 macOS、Windows、fnOS、Android 四个平台的安装包；其中 Windows / fnOS 由 GitHub Actions 构建，Android 为 WebView 客户端。
+>
+> 命名说明：当前 v2.1.0 的 macOS / Windows / fnOS 资产沿用 `Cue` 命名；Android 资产与应用名已统一为 `CueTall`，后续构建将统一按仓库名 `CueTall` 对齐。
 
 ### macOS 桌面版
 
 无需打开终端，也无需安装 Python，下载 `.dmg` 拖入 `Applications` 双击即可常驻右上角菜单栏并自动打开主界面：
 
-- **下载安装包**：[前往 GitHub Releases 下载 `Cue-Mac-v2.1.0.dmg`](https://github.com/Tony-hnv/CueTall/releases/latest)
+- **下载安装包**：[下载 `Cue-Mac-v2.1.0.dmg`](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/Cue-Mac-v2.1.0.dmg)
 - **系统要求**：macOS 12 及以上，Apple Silicon（arm64）
 - **签名说明**：应用已进行 Developer ID 签名；首次启动若被系统拦截，请到「系统设置 → 隐私与安全性」中允许打开。
+
+### Windows 便携版
+
+`Cue-Windows-x64-v2.1.0.zip` 是 Windows x64 便携包，内置 Python 3.12 运行时和 `Cue.exe` 系统托盘启动器，解压后即可运行。
+
+- **下载安装包**：[下载 `Cue-Windows-x64-v2.1.0.zip`](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/Cue-Windows-x64-v2.1.0.zip)
+- **系统要求**：Windows 10 / 11 x64
+- **使用方法**：解压 ZIP 后运行 `Cue\Cue.exe`，托盘程序会自动启动本地服务并打开主界面
+- **签名说明**：当前包未使用商业代码签名证书；首次运行若被 SmartScreen 拦截，请确认文件来源后选择继续运行
+
+### fnOS 原生套件
+
+`Cue-fnOS-x86_64-v2.1.0.fpk` 是飞牛 fnOS 原生离线套件，内置 Linux x86_64 离线 wheels 与 pip 引导包；在飞牛桌面「应用中心 → 手动安装」上传 `.fpk` 即可安装，安装后在桌面生成应用图标。
+
+- **下载安装包**：[下载 `Cue-fnOS-x86_64-v2.1.0.fpk`](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/Cue-fnOS-x86_64-v2.1.0.fpk)
+- **系统要求**：飞牛 fnOS x86_64，需已安装并启用 `python312` 应用
+- **服务端口**：默认 `8766`；安装后可在浏览器访问 `http://飞牛局域网IP:8766`
 
 ### Android 客户端
 
 `CueTall-Android-v2.1.0.apk` 是 CueTall 的 Android WebView 客户端，后端仍运行在 macOS / fnOS / Windows 或其他电脑上；手机需与运行 CueTall 的设备处于同一局域网，或填写可访问的 HTTPS 地址。
 
-- **下载安装包**：[前往 GitHub Releases 下载 `CueTall-Android-v2.1.0.apk`](https://github.com/Tony-hnv/CueTall/releases/latest)
+- **下载安装包**：[下载 `CueTall-Android-v2.1.0.apk`](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/CueTall-Android-v2.1.0.apk)
 - **系统要求**：Android 7.0 及以上；当前由 GitHub Actions 以 debug 签名构建，适合个人侧载安装
 - **连接方式**：首次启动填写 CueTall 服务地址，例如 `http://192.168.1.10:8766`；已配置反向代理时可填写 `https://` 地址
 - **客户端能力**：支持刷新、更换服务器、网页返回、导入配置时选择文件；下载链接会交给系统浏览器处理
