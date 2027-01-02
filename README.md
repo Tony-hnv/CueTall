@@ -40,7 +40,7 @@
 | Android 客户端 | `CueTall-Android-v2.1.0.apk` | Android 7.0+，连接 CueTall 服务的 WebView 客户端，约 22 KB | [下载](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/CueTall-Android-v2.1.0.apk) |
 | 源代码 | 本仓库 | Python 3.11+，支持本机运行或其他平台自行构建 | [查看源码](#从源码运行) |
 
-> v2.1.0 当前 Release 提供 macOS、Windows、fnOS、Android 四个平台的安装包；其中 Windows / fnOS 由 GitHub Actions 构建，Android 为 WebView 客户端，macOS 为 Apple Silicon 原生 arm64 构建。
+> v2.1.0 当前 Release 提供 macOS、Windows、fnOS、Android 四个平台的安装包；其中 Windows / fnOS 已由 GitHub Actions 基于最新 `main` 重新构建并覆盖发布，内置最新后端（含中心海报下方剧情、类型与豆瓣 / IMDb 评分），Android 为重新构建的 WebView 客户端，macOS 为 Apple Silicon 原生 arm64 构建。
 >
 > 命名说明：macOS 资产与应用名已统一为 `CueTall`，历史 `Cue-Mac-v2.1.0.dmg` 继续保留用于回退；Windows / fnOS 资产当前仍沿用 `Cue` 命名，后续构建将统一按仓库名 `CueTall` 对齐。
 
