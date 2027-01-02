@@ -11,7 +11,7 @@
 
 [当前产物](#当前产物与运行方式) · [macOS](#macos-桌面版) · [Windows](#windows-便携版) · [fnOS](#fnos-原生套件) · [Android](#android-客户端) · [从源码运行](#从源码运行) · [百度网盘支持](#百度网盘离线入库实验性) · [常见问题](#常见问题)
 
-![Cue — 3D 弧形海报流主舞台与移动端同步界面](./docs/assets/hero-cue-live.webp)
+![CueTall — 3D 弧形海报流主舞台与中心海报下方剧情、类型、豆瓣 / IMDb 评分](./docs/assets/hero-cue-live.webp)
 
 ---
 
@@ -102,14 +102,14 @@ cinebridge serve --host 0.0.0.0 --port 8766
 
 输入片名或点击中心海报，自动归并去重并标注 `4K UHD`、`REMUX 无损`、`杜比视界`、`全景声`、`中文字幕` 与体积，支持按 `4K` / `1080P` 一键筛选：
 
-![Cue 4K 高清片源结构化检索界面](./docs/assets/preview-search-4k.webp)
+![CueTall 4K 高清片源结构化检索界面与百度网盘离线入库入口](./docs/assets/preview-search-4k.webp)
 
 ### 首次打开只需配两步
 
 1. **绑定豆瓣「想看」**：粘贴你的豆瓣个人主页链接（支持网页 URL、手机豆瓣 App 分享文本或豆瓣 ID），也可跳过直接当搜片台使用。
 2. **选择影片去向**：有 115 网盘选「扫码绑定 115」（默认存入 `/Cue影音`）；有百度网盘选「百度网盘（实验性）」填写 `BDUSS` / `STOKEN`；无网盘选「纯复制磁力」。
 
-![Cue 本地设置与双模式引导](./docs/assets/preview-settings-setup.webp)
+![CueTall 本地设置与影片去向引导：115 网盘、百度网盘（实验性）与纯复制磁力](./docs/assets/preview-settings-setup.webp)
 
 ### 百度网盘离线入库（实验性）
 
