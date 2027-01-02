@@ -4,7 +4,7 @@ import Foundation
 
 final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaultPort: Int = 8766
-    private let launchAgentLabel = "com.mukicheung.cue.menubar"
+    private let launchAgentLabel = "com.cuetall.app.menubar"
 
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
@@ -144,19 +144,19 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let btn = statusItem.button {
             btn.image = makeMenuBarTemplateIcon()
-            btn.toolTip = "Cue"
+            btn.toolTip = "CueTall"
         }
 
         menu.autoenablesItems = false
         menu.delegate = self
 
-        statusMenuItem = NSMenuItem(title: "Cue · 正在启动…", action: nil, keyEquivalent: "")
+        statusMenuItem = NSMenuItem(title: "CueTall · 正在启动…", action: nil, keyEquivalent: "")
         statusMenuItem.isEnabled = false
         menu.addItem(statusMenuItem)
 
         menu.addItem(NSMenuItem.separator())
 
-        openUIMenuItem = NSMenuItem(title: "打开 Cue 主界面", action: #selector(openMainUIAction), keyEquivalent: "o")
+        openUIMenuItem = NSMenuItem(title: "打开 CueTall 主界面", action: #selector(openMainUIAction), keyEquivalent: "o")
         openUIMenuItem.keyEquivalentModifierMask = [.command]
         openUIMenuItem.target = self
         menu.addItem(openUIMenuItem)
@@ -172,7 +172,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        quitMenuItem = NSMenuItem(title: "退出 Cue", action: #selector(quitAction), keyEquivalent: "q")
+        quitMenuItem = NSMenuItem(title: "退出 CueTall", action: #selector(quitAction), keyEquivalent: "q")
         quitMenuItem.keyEquivalentModifierMask = [.command]
         quitMenuItem.target = self
         menu.addItem(quitMenuItem)
@@ -313,7 +313,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   let text = String(data: data, encoding: .utf8) else {
                 return
             }
-            if text.contains("\"Cue\"") && text.contains("\"app\"") {
+            if text.contains("\"Cue\"") && text.contains("\"app\"") && text.contains("\"CueTall\"") {
                 healthy = true
             }
         }
@@ -397,7 +397,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startOrAttachBackend() {
-        updateStatusTitle("Cue · 正在启动…")
+        updateStatusTitle("CueTall · 正在启动…")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self, !self.isShuttingDown else { return }
 
@@ -405,7 +405,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if self.checkCueHealthSync(port: self.activePort) {
                 self.reusingExternalBackend = true
                 self.isBackendReady = true
-                self.updateStatusTitle("Cue · 运行中 (127.0.0.1:\(self.activePort))")
+                self.updateStatusTitle("CueTall · 运行中 (127.0.0.1:\(self.activePort))")
                 if self.shouldOpenBrowserWhenReady {
                     self.shouldOpenBrowserWhenReady = false
                     self.openWebUI()
@@ -416,7 +416,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // 2. Check port availability or auto-advance if occupied by non-Cue service
             if !self.isTCPPortAvailable(self.activePort) {
                 if self.portExplicitlyForced {
-                    self.updateStatusTitle("Cue · 端口 \(self.activePort) 已被占用")
+                    self.updateStatusTitle("CueTall · 端口 \(self.activePort) 已被占用")
                     self.presentPortConflictAlert(port: self.activePort)
                     return
                 }
@@ -426,7 +426,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self.activePort = candidate
                         self.reusingExternalBackend = true
                         self.isBackendReady = true
-                        self.updateStatusTitle("Cue · 运行中 (127.0.0.1:\(candidate))")
+                        self.updateStatusTitle("CueTall · 运行中 (127.0.0.1:\(candidate))")
                         if self.shouldOpenBrowserWhenReady {
                             self.shouldOpenBrowserWhenReady = false
                             self.openWebUI()
@@ -439,7 +439,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                 }
                 guard let freePort = selectedPort else {
-                    self.updateStatusTitle("Cue · 端口 \(self.activePort) 已被占用")
+                    self.updateStatusTitle("CueTall · 端口 \(self.activePort) 已被占用")
                     self.presentPortConflictAlert(port: self.activePort)
                     return
                 }
@@ -448,8 +448,8 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             // 3. Locate bundled self-contained runtime
             guard let runtime = self.locateBundledPython() else {
-                self.updateStatusTitle("Cue · 运行组件缺失")
-                self.presentRuntimeErrorAlert(message: "Cue 应用包内缺少内置运行时组件，请重新打开完整安装包并拖入“应用程序”文件夹。")
+                self.updateStatusTitle("CueTall · 运行组件缺失")
+                self.presentRuntimeErrorAlert(message: "CueTall 应用包内缺少内置运行时组件，请重新打开完整安装包并拖入“应用程序”文件夹。")
                 return
             }
 
@@ -492,14 +492,14 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self = self, !self.isShuttingDown else { return }
                 self.isBackendReady = false
                 self.backendProcess = nil
-                self.updateStatusTitle("Cue · 服务已停止 (退出码 \(finishedProc.terminationStatus))")
+                self.updateStatusTitle("CueTall · 服务已停止 (退出码 \(finishedProc.terminationStatus))")
             }
 
             do {
                 try proc.run()
             } catch {
-                self.updateStatusTitle("Cue · 启动失败")
-                self.presentRuntimeErrorAlert(message: "无法启动 Cue 后台服务：\(error.localizedDescription)")
+                self.updateStatusTitle("CueTall · 启动失败")
+                self.presentRuntimeErrorAlert(message: "无法启动 CueTall 后台服务：\(error.localizedDescription)")
                 return
             }
 
@@ -515,7 +515,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 if self.checkCueHealthSync(port: self.activePort) {
                     self.isBackendReady = true
-                    self.updateStatusTitle("Cue · 运行中 (127.0.0.1:\(self.activePort))")
+                    self.updateStatusTitle("CueTall · 运行中 (127.0.0.1:\(self.activePort))")
                     if self.shouldOpenBrowserWhenReady {
                         self.shouldOpenBrowserWhenReady = false
                         self.openWebUI()
@@ -526,7 +526,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
 
             if !self.isShuttingDown && !self.isBackendReady {
-                self.updateStatusTitle("Cue · 启动超时 (请查看日志)")
+                self.updateStatusTitle("CueTall · 启动超时 (请查看日志)")
             }
         }
     }
@@ -589,7 +589,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = "端口 \(port) 已被其他程序占用"
-            alert.informativeText = "请先关闭占用端口 \(port) 的程序后重新打开 Cue。"
+            alert.informativeText = "请先关闭占用端口 \(port) 的程序后重新打开 CueTall。"
             alert.addButton(withTitle: "好")
             alert.runModal()
         }

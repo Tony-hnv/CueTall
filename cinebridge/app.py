@@ -53,6 +53,7 @@ from .core import (
     torrent_magnet,
 )
 from .engine import DEFAULT_PUBLIC_GATEWAY, DRIVE_KINDS, Engine
+from .movie_meta import MovieMetadataService
 from .p115 import P115Direct, qr_image, qr_poll, qr_start
 
 
@@ -224,12 +225,12 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 """
 
 _BRAND_SVG = (
-    '<div class="brand" aria-label="Cue">'
+    '<div class="brand" aria-label="CueTall">'
     '<svg viewBox="0 0 36 36" aria-hidden="true">'
     '<path class="brand-arc" d="M15.5 8.5a9.5 9.5 0 1 0 0 19" />'
     '<path class="brand-play" d="m19.5 11.5 10 6.5-10 6.5z" />'
     "</svg>"
-    "<span>Cue</span>"
+    "<span>CueTall</span>"
     "</div>"
 )
 
@@ -240,15 +241,15 @@ def _render_external_blocked_html() -> str:
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>Cue · 外网访问已受保护</title>
+    <title>CueTall · 外网访问已受保护</title>
     <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
     <style>{_GATE_BASE_CSS}</style>
   </head>
   <body>
     <main class="card">
       {_BRAND_SVG}
-      <h1>Cue · 外网访问已受保护</h1>
-      <p>Cue 是个人私有影音工具，默认仅在家庭局域网与 Tailscale 内免密使用。如需通过公网或域名远程访问，请先在局域网打开 Cue，进入 设置 -&gt; 外网访问保护 设置你的个人访问密码。</p>
+      <h1>CueTall · 外网访问已受保护</h1>
+      <p>CueTall 是个人私有影音工具，默认仅在家庭局域网与 Tailscale 内免密使用。如需通过公网或域名远程访问，请先在局域网打开 CueTall，进入 设置 -&gt; 外网访问保护 设置你的个人访问密码。</p>
       <p class="foot">家庭局域网与 Tailscale 设备直连不受影响，打开即用。</p>
     </main>
   </body>
@@ -261,7 +262,7 @@ def _render_external_login_html() -> str:
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>Cue · 外网访问验证</title>
+    <title>CueTall · 外网访问验证</title>
     <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
     <style>{_GATE_BASE_CSS}</style>
   </head>
@@ -269,7 +270,7 @@ def _render_external_login_html() -> str:
     <main class="card">
       {_BRAND_SVG}
       <h1>输入个人访问密码</h1>
-      <p>当前正通过外部网络访问你的私有 Cue 实例，验证密码后将在本设备保持 30 天登录。</p>
+      <p>当前正通过外部网络访问你的私有 CueTall 实例，验证密码后将在本设备保持 30 天登录。</p>
       <form id="cue-unlock-form" action="/api/auth/login" method="post">
         <input
           id="cue-password"
@@ -567,6 +568,7 @@ def create_app(
         default_gw = ""
 
     engine = Engine(store, default_gateway=default_gw)
+    movie_meta_service = MovieMetadataService(cache_dir=store.directory / "cache")
 
     def _guard_demo():
         if is_demo:
@@ -593,6 +595,7 @@ def create_app(
         title="Cue", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
     )
     app.state.store, app.state.engine = store, engine
+    app.state.movie_meta = movie_meta_service
     auth_guard_lock = threading.Lock()
     auth_failures: dict[str, dict[str, float | int]] = {}
     app.state.auth_failures = auth_failures
@@ -885,7 +888,14 @@ def create_app(
 
     @app.get("/healthz")
     def health():
-        return {"ok": True, "status": "ok", "app": "Cue", "version": __version__, "demo_mode": is_demo}
+        return {
+            "ok": True,
+            "status": "ok",
+            "app": "Cue",
+            "product": "CueTall",
+            "version": __version__,
+            "demo_mode": is_demo,
+        }
 
     @app.post("/api/auth/login")
     def auth_login(body: AuthLoginBody, request: Request):
@@ -1013,6 +1023,20 @@ def create_app(
         if not 1 <= len(q.strip()) <= 100:
             raise ValueError("请输入 1 至 100 字的关键词")
         return engine.search(q.strip())
+
+    @app.get("/api/movie-meta")
+    def movie_meta_info(title: str = "", year: int | None = None, douban_id: str = ""):
+        title = title.strip()
+        douban_id = douban_id.strip()
+        if not title and not douban_id:
+            raise ValueError("缺少影片名称")
+        if len(title) > 100:
+            raise ValueError("影片名称过长")
+        if year is not None and not 1888 <= year <= 2100:
+            raise ValueError("年份不正确")
+        if douban_id and (len(douban_id) > 12 or not douban_id.isdigit()):
+            raise ValueError("豆瓣条目 ID 无效")
+        return movie_meta_service.lookup(title, year=year, douban_id=douban_id)
 
     @app.post("/api/import")
     def import_resource(body: Import):

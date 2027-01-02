@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Cue macOS Native Menu Bar App + Native DMG Idempotent One-Click Builder
+# CueTall macOS Native Menu Bar App + Native DMG Idempotent One-Click Builder
 # Outputs:
-#   /Volumes/4TB/Projects/cue-v21-staging/dist/Cue-Mac-v<VERSION>.dmg
-#   /Volumes/4TB/Projects/cue-v21-staging/packaging/macos/build/Cue.app
+#   dist/CueTall-Mac-v<VERSION>.dmg
+#   packaging/macos/build/CueTall.app
 # Note: Performs local Developer ID signing ONLY (never notarizes unless --notarize is explicitly passed).
 set -euo pipefail
 
@@ -13,6 +13,7 @@ BUILD_DIR="$SCRIPT_DIR/build"
 CACHE_DIR="$SCRIPT_DIR/.cache"
 ASSETS_DIR="$SCRIPT_DIR/assets"
 WIN_ASSETS_DIR="$REPO_ROOT/packaging/windows/assets"
+APP_NAME="CueTall"
 
 PACKAGER_DIR="${PACKAGER_DIR:-$HOME/.agents/skills/mac-app-packager/scripts}"
 SIGN_SCRIPT="$PACKAGER_DIR/sign_and_notarize.sh"
@@ -40,7 +41,7 @@ if not m:
 print(m.group(1))
 ')"
 
-echo "==> Building Cue.app and Cue-Mac-v${VERSION}.dmg (version=${VERSION})"
+echo "==> Building ${APP_NAME}.app and ${APP_NAME}-Mac-v${VERSION}.dmg (version=${VERSION})"
 
 mkdir -p "$DIST_DIR" "$BUILD_DIR" "$CACHE_DIR" "$ASSETS_DIR"
 
@@ -180,14 +181,14 @@ if [[ "$REBUILD_RUNTIME_CACHE" -eq 1 || ! -f "$BASE_RUNTIME_CACHE/.ready" ]]; th
     touch "$BASE_RUNTIME_CACHE/.ready"
 fi
 
-# 4. Assemble Cue.app bundle
-APP_BUNDLE="$BUILD_DIR/Cue.app"
+# 4. Assemble CueTall.app bundle
+APP_BUNDLE="$BUILD_DIR/${APP_NAME}.app"
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/runtime"
 
 echo "==> Compiling native Swift AppKit menu bar binary..."
-ARM_BIN="$BUILD_DIR/Cue-arm64"
-X64_BIN="$BUILD_DIR/Cue-x86_64"
+ARM_BIN="$BUILD_DIR/${APP_NAME}-arm64"
+X64_BIN="$BUILD_DIR/${APP_NAME}-x86_64"
 swiftc -Osize -whole-module-optimization \
     -target arm64-apple-macos12.0 \
     -framework AppKit -framework Foundation \
@@ -203,21 +204,21 @@ if swiftc -Osize -whole-module-optimization \
     strip -x "$X64_BIN"
     TOTAL_UNIVERSAL=$(( $(stat -f%z "$ARM_BIN") + $(stat -f%z "$X64_BIN") ))
     if (( TOTAL_UNIVERSAL < 200000 )); then
-        lipo -create "$ARM_BIN" "$X64_BIN" -output "$APP_BUNDLE/Contents/MacOS/Cue"
+        lipo -create "$ARM_BIN" "$X64_BIN" -output "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
     else
-        cp -f "$ARM_BIN" "$APP_BUNDLE/Contents/MacOS/Cue"
+        cp -f "$ARM_BIN" "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
     fi
 else
-    cp -f "$ARM_BIN" "$APP_BUNDLE/Contents/MacOS/Cue"
+    cp -f "$ARM_BIN" "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 fi
 rm -f "$ARM_BIN" "$X64_BIN"
-chmod 0755 "$APP_BUNDLE/Contents/MacOS/Cue"
-echo "    Cue binary size: $(stat -f%z "$APP_BUNDLE/Contents/MacOS/Cue") bytes"
+chmod 0755 "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
+echo "    ${APP_NAME} binary size: $(stat -f%z "$APP_BUNDLE/Contents/MacOS/${APP_NAME}") bytes"
 
 cp -f "$ASSETS_DIR/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp -f "$SCRIPT_DIR/bootstrap_serve.py" "$APP_BUNDLE/Contents/Resources/bootstrap_serve.py"
 
-# Copy cached signed runtime into Cue.app
+# Copy cached signed runtime into CueTall.app
 ditto "$BASE_RUNTIME_CACHE" "$APP_BUNDLE/Contents/Resources/runtime"
 rm -f "$APP_BUNDLE/Contents/Resources/runtime/.ready"
 
@@ -251,17 +252,17 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST_EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleDisplayName</key>
-    <string>Cue</string>
+    <string>${APP_NAME}</string>
     <key>CFBundleExecutable</key>
-    <string>Cue</string>
+    <string>${APP_NAME}</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.mukicheung.cue</string>
+    <string>com.cuetall.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Cue</string>
+    <string>${APP_NAME}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -278,15 +279,15 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST_EOF
 </plist>
 PLIST_EOF
 
-# Sign outer Cue.app bundle (sealing all pre-signed runtime binaries) and verify strictly
-echo "==> Signing Cue.app with Developer ID..."
+# Sign outer CueTall.app bundle (sealing all pre-signed runtime binaries) and verify strictly
+echo "==> Signing ${APP_NAME}.app with Developer ID..."
 "$SIGN_SCRIPT" sign "$APP_BUNDLE"
 
-OUT_DMG="$DIST_DIR/Cue-Mac-v${VERSION}.dmg"
+OUT_DMG="$DIST_DIR/${APP_NAME}-Mac-v${VERSION}.dmg"
 echo "==> Packaging native adaptive Finder DMG -> $OUT_DMG"
 DMG_ARGS=(
     --mode app
-    --name "Cue"
+    --name "${APP_NAME}"
     --app "$APP_BUNDLE"
     --out "$OUT_DMG"
 )

@@ -219,7 +219,7 @@ def test_lan_and_tailscale_pass_without_password_while_external_is_blocked_403(t
     # Browser GET / -> 403 minimal Chinese HTML protection page
     r_html_v4 = ext_direct_v4.get("/", headers={"Host": "203.0.113.45:8766"})
     assert r_html_v4.status_code == 403
-    assert "Cue · 外网访问已受保护" in r_html_v4.text
+    assert "CueTall · 外网访问已受保护" in r_html_v4.text
     assert "进入 设置 -&gt; 外网访问保护 设置你的个人访问密码" in r_html_v4.text
 
     r_html_v6 = ext_direct_v6.get("/")

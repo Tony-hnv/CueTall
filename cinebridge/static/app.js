@@ -309,6 +309,12 @@
     waitingCopyRids: new Set(),
     magnetCache: new Map(),
     magnetInflight: new Map(),
+    movieMeta: new Map(),
+    movieMetaErrors: new Set(),
+    movieMetaInflight: new Map(),
+    activeMetaKey: "",
+    activeMetaRenderedKey: "",
+    metaDebounceTimer: null,
     taskByRid: new Map(),
     cachedDiagText: "",
     drawerMode: "",
@@ -1538,6 +1544,7 @@
           key: `task-${t.id}`,
           taskId: t.id,
           wlId: matchedWl?.id || "",
+          doubanId: matchedWl?.subject_id || "",
           cleanKey: ck,
           title: matchedWl?.title || clean,
           searchQuery: clean,
@@ -1582,6 +1589,7 @@
       items.push({
         key: `wl-${w.id}`,
         wlId: w.id,
+        doubanId: w.subject_id || "",
         cleanKey: ck,
         title: w.title,
         searchQuery: clean,
@@ -1835,6 +1843,143 @@
     entry.metaEl.innerHTML = `${dotHtml}<span class="cf-meta-span">${esc(item.metaText)}</span>`;
   }
 
+  /* ---------- 中心海报下方：剧情、类型与豆瓣 / IMDb 评分 ---------- */
+
+  function movieMetaKey(item) {
+    const q = String(item?.searchQuery || item?.title || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "");
+    return `${q}|${item?.year || ""}`;
+  }
+
+  function formatRatingValue(value) {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 && n <= 10 ? n.toFixed(1) : "";
+  }
+
+  function renderStageMetaPanel(panel, meta) {
+    panel.hidden = false;
+    panel.classList.remove("is-loading");
+    panel.removeAttribute("aria-busy");
+    const overview = String(meta?.overview || "").trim();
+    const genres = Array.isArray(meta?.genres)
+      ? meta.genres
+          .map((g) => String(g || "").trim())
+          .filter(Boolean)
+          .slice(0, 6)
+      : [];
+    const douban = formatRatingValue(meta?.douban_rating);
+    const imdb = formatRatingValue(meta?.imdb_rating);
+    const doubanVotes = Number(meta?.douban_votes);
+    const imdbVotes = Number(meta?.imdb_votes);
+    const pills = [];
+    if (douban) {
+      const voteTip =
+        Number.isFinite(doubanVotes) && doubanVotes > 0
+          ? ` · ${Math.round(doubanVotes).toLocaleString("zh-CN")} 人评价`
+          : "";
+      pills.push(
+        `<span class="stage-meta-score douban" title="豆瓣评分 ${esc(douban + voteTip)}"><span class="score-label">豆瓣</span><strong class="num">${esc(douban)}</strong></span>`
+      );
+    }
+    if (imdb) {
+      const voteTip =
+        Number.isFinite(imdbVotes) && imdbVotes > 0
+          ? ` · ${Math.round(imdbVotes).toLocaleString("en-US")} votes`
+          : "";
+      pills.push(
+        `<span class="stage-meta-score imdb" title="IMDb 评分 ${esc(imdb + voteTip)}"><span class="score-label">IMDb</span><strong class="num">${esc(imdb)}</strong></span>`
+      );
+    }
+    const genreHtml = genres.length
+      ? `<span class="stage-meta-genres" aria-label="影片类型">${genres.map((g) => `<span class="stage-meta-genre">${esc(g)}</span>`).join("")}</span>`
+      : "";
+    const topHtml = pills.length || genreHtml ? `<div class="stage-meta-top">${pills.join("")}${genreHtml}</div>` : "";
+    const plotHtml = overview ? `<p class="stage-meta-plot" title="${esc(overview)}">${esc(overview)}</p>` : "";
+    if (!topHtml && !plotHtml) {
+      panel.innerHTML = `<div class="stage-meta-empty">暂无剧情、类型与评分信息</div>`;
+      return;
+    }
+    panel.innerHTML = `${topHtml}${plotHtml}`;
+  }
+
+  function renderStageMetaLoading(panel) {
+    panel.hidden = false;
+    panel.classList.add("is-loading");
+    panel.setAttribute("aria-busy", "true");
+    panel.innerHTML = `<div class="stage-meta-loading">正在加载剧情、类型与评分…</div>`;
+  }
+
+  function renderStageMetaUnavailable(panel, message) {
+    panel.hidden = false;
+    panel.classList.remove("is-loading");
+    panel.removeAttribute("aria-busy");
+    panel.innerHTML = `<div class="stage-meta-empty">${esc(message)}</div>`;
+  }
+
+  function syncStageMeta(item) {
+    const panel = $("#stage-meta");
+    if (!panel || !item) return;
+    const title = String(item.searchQuery || item.title || "").trim();
+    if (!title && !item.doubanId) {
+      panel.hidden = true;
+      panel.innerHTML = "";
+      return;
+    }
+    const key = movieMetaKey(item);
+    if (state.activeMetaKey === key && state.activeMetaRenderedKey === key) return;
+    state.activeMetaKey = key;
+    state.activeMetaRenderedKey = "";
+    if (state.metaDebounceTimer) {
+      clearTimeout(state.metaDebounceTimer);
+      state.metaDebounceTimer = null;
+    }
+    const cached = state.movieMeta.get(key);
+    if (cached) {
+      state.activeMetaRenderedKey = key;
+      renderStageMetaPanel(panel, cached);
+      return;
+    }
+    if (state.movieMetaErrors.has(key)) {
+      state.activeMetaRenderedKey = key;
+      renderStageMetaUnavailable(panel, "影片资料暂时不可用");
+      return;
+    }
+    renderStageMetaLoading(panel);
+    state.metaDebounceTimer = setTimeout(() => {
+      state.metaDebounceTimer = null;
+      if (state.activeMetaKey !== key || state.movieMetaInflight.has(key)) return;
+      const params = new URLSearchParams();
+      if (title) params.set("title", title);
+      if (item.year) params.set("year", String(item.year));
+      if (item.doubanId) params.set("douban_id", String(item.doubanId));
+      const req = api(`/api/movie-meta?${params.toString()}`)
+        .then((meta) => {
+          if (!meta || typeof meta !== "object") throw new Error("bad metadata");
+          state.movieMeta.set(key, meta);
+          if (state.activeMetaKey === key) {
+            state.activeMetaRenderedKey = key;
+            const curPanel = $("#stage-meta");
+            if (curPanel) renderStageMetaPanel(curPanel, meta);
+          }
+        })
+        .catch((err) => {
+          if (err?.name === "AbortError") return;
+          state.movieMetaErrors.add(key);
+          if (state.activeMetaKey === key) {
+            state.activeMetaRenderedKey = key;
+            const curPanel = $("#stage-meta");
+            if (curPanel) renderStageMetaUnavailable(curPanel, "影片资料暂时不可用");
+          }
+        })
+        .finally(() => {
+          state.movieMetaInflight.delete(key);
+        });
+      state.movieMetaInflight.set(key, req);
+    }, 160);
+  }
+
   function applyAmbientForItem(item, imgEl, immediate = false) {
     if (!item) return;
     const dur = immediate ? 0 : 1100;
@@ -2051,6 +2196,7 @@
       }
       if (keyOrIdxChanged) {
         applyAmbientForItem(centerItem, centerEntry?.img, firstInit);
+        syncStageMeta(centerItem);
       }
     }
   }
@@ -2153,6 +2299,12 @@
     p.activeCenterIdx = -1;
     p.activeCenterKey = "";
     p.activeDeckLen = -1;
+    state.activeMetaKey = "";
+    state.activeMetaRenderedKey = "";
+    if (state.metaDebounceTimer) {
+      clearTimeout(state.metaDebounceTimer);
+      state.metaDebounceTimer = null;
+    }
     p.choreoMode = mode;
     p.choreoStart = performance.now();
 
@@ -2255,6 +2407,8 @@
           <section class="cf-viewport" id="cf-viewport" aria-label="电影海报 Cover Flow 舞台">
             <div class="cf-track" id="cf-track"></div>
           </section>
+
+          <section class="stage-meta" id="stage-meta" aria-label="影片剧情、类型与评分" aria-live="polite" hidden></section>
 
           <button type="button" class="stage-whisper num" id="stage-whisper" data-action="cue-center">点击中心海报搜 4K 片源</button>
         `

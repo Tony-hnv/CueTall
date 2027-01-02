@@ -22,6 +22,7 @@
 **CueTall 把中间繁琐的运维环节砍掉，做成开箱即用的本地私人影音自动化入口：**
 
 - **开箱即搜，免 PT 邀请码免配索引器**：打开即见 120Hz 弹簧物理 3D 弧形海报流舞台与搜索栏，自动解析 `4K UHD`、`REMUX 无损原盘`、`杜比视界 (Dolby Vision)`、`杜比全景声 (Atmos)`、`HDR10+`、`中文字幕` 结构化标签与体积；高阶玩家也可随时接入私有 AList / OpenList / JSON 源。
+- **中心海报下方影片资料**：自动展示当前影片的剧情简介、影片类型、豆瓣评分与 IMDb 评分，随 Cover Flow 中心海报切换更新；资料缺失时显示占位提示，不伪造评分。
 - **豆瓣「想看」无感自动追更**：填入豆瓣主页链接（首次仅建立历史基线，不误下旧片），之后手机刷豆瓣点一下「想看」，后台自动挑选最优 4K 版本入库。
 - **115 网盘原生扫码离线秒存**：手机 115 App 扫码直连自动创建离线下载任务，配合飞牛影视、极影视、绿联影视中心、VidHub、Infuse、Emby、Jellyfin、Plex 自动刮削中文海报墙、演职员表与字幕。
 - **百度网盘离线入库（实验性）**：支持通过浏览器 Cookie（`BDUSS` + `STOKEN`）绑定百度网盘，自动把磁力任务提交到指定目录（默认 `/Cue影音`）；内置图片验证码处理，遇到百度风控要求验证码时直接在任务列表中输入图中字符并继续提交。该能力使用非官方网页接口，可能受百度接口调整或账号风控影响，建议使用单独的百度网盘账号。
@@ -33,23 +34,25 @@
 
 | 产物 | 文件名 | 说明 | 获取方式 |
 | --- | --- | --- | --- |
-| macOS DMG | `Cue-Mac-v2.1.0.dmg` | macOS 12+，Apple Silicon（arm64），约 39 MB | [下载](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/Cue-Mac-v2.1.0.dmg) |
+| macOS DMG | `CueTall-Mac-v2.1.0.dmg` | macOS 12+，Apple Silicon（arm64），约 38 MB | [下载](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/CueTall-Mac-v2.1.0.dmg) |
 | Windows 便携包 | `Cue-Windows-x64-v2.1.0.zip` | Windows 10/11 x64，内置 Python 3.12 与系统托盘启动器，约 29 MB | [下载](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/Cue-Windows-x64-v2.1.0.zip) |
 | fnOS 套件 | `Cue-fnOS-x86_64-v2.1.0.fpk` | 飞牛 fnOS x86_64 原生套件，内置 Linux 离线依赖，约 22 MB | [下载](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/Cue-fnOS-x86_64-v2.1.0.fpk) |
 | Android 客户端 | `CueTall-Android-v2.1.0.apk` | Android 7.0+，连接 CueTall 服务的 WebView 客户端，约 22 KB | [下载](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/CueTall-Android-v2.1.0.apk) |
 | 源代码 | 本仓库 | Python 3.11+，支持本机运行或其他平台自行构建 | [查看源码](#从源码运行) |
 
-> v2.1.0 当前 Release 提供 macOS、Windows、fnOS、Android 四个平台的安装包；其中 Windows / fnOS 由 GitHub Actions 构建，Android 为 WebView 客户端。
+> v2.1.0 当前 Release 提供 macOS、Windows、fnOS、Android 四个平台的安装包；其中 Windows / fnOS 由 GitHub Actions 构建，Android 为 WebView 客户端，macOS 为 Apple Silicon 原生 arm64 构建。
 >
-> 命名说明：当前 v2.1.0 的 macOS / Windows / fnOS 资产沿用 `Cue` 命名；Android 资产与应用名已统一为 `CueTall`，后续构建将统一按仓库名 `CueTall` 对齐。
+> 命名说明：macOS 资产与应用名已统一为 `CueTall`，历史 `Cue-Mac-v2.1.0.dmg` 继续保留用于回退；Windows / fnOS 资产当前仍沿用 `Cue` 命名，后续构建将统一按仓库名 `CueTall` 对齐。
 
 ### macOS 桌面版
 
 无需打开终端，也无需安装 Python，下载 `.dmg` 拖入 `Applications` 双击即可常驻右上角菜单栏并自动打开主界面：
 
-- **下载安装包**：[下载 `Cue-Mac-v2.1.0.dmg`](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/Cue-Mac-v2.1.0.dmg)
+- **下载安装包**：[下载 `CueTall-Mac-v2.1.0.dmg`](https://github.com/Tony-hnv/CueTall/releases/download/v2.1.0/CueTall-Mac-v2.1.0.dmg)
 - **系统要求**：macOS 12 及以上，Apple Silicon（arm64）
-- **签名说明**：应用已进行 Developer ID 签名；首次启动若被系统拦截，请到「系统设置 → 隐私与安全性」中允许打开。
+- **本版更新**：中心海报下方展示剧情简介、影片类型、豆瓣评分与 IMDb 评分；应用与界面品牌统一为 `CueTall`。
+- **安装使用**：打开 DMG 后将 `CueTall.app` 拖入 `Applications`，拖入后双击即可常驻菜单栏并自动打开主界面。
+- **签名说明**：本安装包为本地 ad-hoc 签名，未做 Apple 公证；若首次启动被系统拦截，请到「系统设置 → 隐私与安全性」中允许打开，或右键选择「打开」。
 
 ### Windows 便携版
 
