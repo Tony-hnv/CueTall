@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fnOS-native process lifecycle controller for Cue using Linux process identity & pidfds."""
+"""fnOS-native process lifecycle controller for CueTall using Linux process identity & pidfds."""
 from __future__ import annotations
 
 import fcntl
@@ -149,7 +149,7 @@ class Controller:
         if self.status() == 0:
             return 0
         if not self.python.is_file() or not self.runner.is_file():
-            raise LifecycleError("Cue 运行环境缺失，请重新安装完整应用包。")
+            raise LifecycleError("CueTall 运行环境缺失，请重新安装完整应用包。")
         self.storage.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._preflight()
         descriptor = os.open(self.logs / "service.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -168,7 +168,7 @@ class Controller:
         for _ in range(80):
             if child.poll() is not None:
                 self.state.unlink(missing_ok=True)
-                raise LifecycleError("Cue 服务启动失败，详情见应用日志 service.log。")
+                raise LifecycleError("CueTall 服务启动失败，详情见应用日志 service.log。")
             try:
                 current = identity(child.pid)
                 if current["command"][:2] == [str(self.python), str(self.runner)]:
@@ -179,16 +179,16 @@ class Controller:
                 pass
             time.sleep(0.05)
         if not state:
-            raise LifecycleError("Cue 服务进程尚未就绪，请查看 service.log。")
+            raise LifecycleError("CueTall 服务进程尚未就绪，请查看 service.log。")
         for _ in range(100):
             if not self.matches(state):
                 self.state.unlink(missing_ok=True)
-                raise LifecycleError("Cue 服务启动后退出，详情见应用日志 service.log。")
+                raise LifecycleError("CueTall 服务启动后退出，详情见应用日志 service.log。")
             if self._health_ready():
                 return 0
             time.sleep(0.1)
         self.stop()
-        raise LifecycleError("Cue 服务未能在等待时间内通过健康检查，请查看 service.log。")
+        raise LifecycleError("CueTall 服务未能在等待时间内通过健康检查，请查看 service.log。")
 
     def stop(self) -> int:
         state = self.load()
@@ -226,7 +226,7 @@ class Controller:
                         self.state.unlink(missing_ok=True)
                         return 0
                     time.sleep(0.1)
-                raise LifecycleError("Cue 服务进程未能停止，请检查系统状态。")
+                raise LifecycleError("CueTall 服务进程未能停止，请检查系统状态。")
             finally:
                 os.close(descriptor)
         else:

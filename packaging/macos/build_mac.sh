@@ -47,7 +47,7 @@ mkdir -p "$DIST_DIR" "$BUILD_DIR" "$CACHE_DIR" "$ASSETS_DIR"
 
 # 1. Ensure Tahoe-compliant AppIcon.icns exists
 if [[ "$REGEN_ICONS" -eq 1 || ! -f "$ASSETS_DIR/AppIcon.icns" ]]; then
-    echo "==> Generating Tahoe-compliant AppIcon.icns and Windows cue.ico..."
+    echo "==> Generating Tahoe-compliant AppIcon.icns and Windows cuetall.ico..."
     python3 "$SCRIPT_DIR/gen_icons.py" --mac-dir "$ASSETS_DIR" --win-dir "$WIN_ASSETS_DIR"
 fi
 
@@ -170,13 +170,20 @@ if [[ "$REBUILD_RUNTIME_CACHE" -eq 1 || ! -f "$BASE_RUNTIME_CACHE/.ready" ]]; th
     done < <(find "$BASE_RUNTIME_CACHE" -type f \( -name "*.so" -o -name "*.dylib" \) -print0)
     strip -S "$BASE_RUNTIME_CACHE/bin/python${PY_VER}" 2>/dev/null || true
 
-    # Pre-sign all Mach-O binaries in base runtime with Developer ID + Hardened Runtime
+    # Pre-sign all Mach-O binaries in base runtime (Developer ID when available, otherwise ad-hoc)
     MACHO_FILES=()
     while IFS= read -r -d '' f; do
         MACHO_FILES+=("$f")
     done < <(find "$BASE_RUNTIME_CACHE" -type f \( -name "*.dylib" -o -name "*.so" \) -print0)
 
-    "$SIGN_SCRIPT" sign "$BASE_RUNTIME_CACHE/bin/python${PY_VER}" "${MACHO_FILES[@]}"
+    if [[ -x "$SIGN_SCRIPT" ]]; then
+        "$SIGN_SCRIPT" sign "$BASE_RUNTIME_CACHE/bin/python${PY_VER}" "${MACHO_FILES[@]}"
+    else
+        codesign --force --sign - "$BASE_RUNTIME_CACHE/bin/python${PY_VER}" >/dev/null
+        for macho in "${MACHO_FILES[@]}"; do
+            codesign --force --sign - "$macho" >/dev/null
+        done
+    fi
 
     touch "$BASE_RUNTIME_CACHE/.ready"
 fi
@@ -192,14 +199,14 @@ X64_BIN="$BUILD_DIR/${APP_NAME}-x86_64"
 swiftc -Osize -whole-module-optimization \
     -target arm64-apple-macos12.0 \
     -framework AppKit -framework Foundation \
-    "$SCRIPT_DIR/CueApp.swift" \
+    "$SCRIPT_DIR/CueTallApp.swift" \
     -o "$ARM_BIN"
 strip -x "$ARM_BIN"
 
 if swiftc -Osize -whole-module-optimization \
     -target x86_64-apple-macos12.0 \
     -framework AppKit -framework Foundation \
-    "$SCRIPT_DIR/CueApp.swift" \
+    "$SCRIPT_DIR/CueTallApp.swift" \
     -o "$X64_BIN" 2>/dev/null; then
     strip -x "$X64_BIN"
     TOTAL_UNIVERSAL=$(( $(stat -f%z "$ARM_BIN") + $(stat -f%z "$X64_BIN") ))
@@ -237,7 +244,7 @@ Summary: A self-hosted bridge from watchlists to your media library
 META_EOF
 cat > "$DIST_INFO/WHEEL" << WHEEL_EOF
 Wheel-Version: 1.0
-Generator: cue-mac-packager
+Generator: cuetall-mac-packager
 Root-Is-Purelib: true
 Tag: py3-none-any
 WHEEL_EOF
@@ -279,23 +286,36 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST_EOF
 </plist>
 PLIST_EOF
 
-# Sign outer CueTall.app bundle (sealing all pre-signed runtime binaries) and verify strictly
-echo "==> Signing ${APP_NAME}.app with Developer ID..."
-"$SIGN_SCRIPT" sign "$APP_BUNDLE"
+# Sign outer CueTall.app bundle (sealing all pre-signed runtime binaries)
+if [[ -x "$SIGN_SCRIPT" ]]; then
+    echo "==> Signing ${APP_NAME}.app with Developer ID..."
+    "$SIGN_SCRIPT" sign "$APP_BUNDLE"
+else
+    echo "==> Signing ${APP_NAME}.app ad-hoc..."
+    codesign --force --deep --sign - "$APP_BUNDLE"
+    codesign --verify --deep --strict "$APP_BUNDLE"
+fi
 
 OUT_DMG="$DIST_DIR/${APP_NAME}-Mac-v${VERSION}.dmg"
 echo "==> Packaging native adaptive Finder DMG -> $OUT_DMG"
-DMG_ARGS=(
-    --mode app
-    --name "${APP_NAME}"
-    --app "$APP_BUNDLE"
-    --out "$OUT_DMG"
-)
-if [[ "$DO_NOTARIZE" -eq 1 ]]; then
-    DMG_ARGS+=(--notarize)
+if [[ -x "$BUILD_DMG_SCRIPT" ]]; then
+    DMG_ARGS=(
+        --mode app
+        --name "${APP_NAME}"
+        --app "$APP_BUNDLE"
+        --out "$OUT_DMG"
+    )
+    if [[ "$DO_NOTARIZE" -eq 1 ]]; then
+        DMG_ARGS+=(--notarize)
+    fi
+    "$BUILD_DMG_SCRIPT" "${DMG_ARGS[@]}"
+else
+    DMG_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/cuetall-dmg.XXXXXX")"
+    trap 'rm -rf "$DMG_STAGE"' EXIT
+    cp -R "$APP_BUNDLE" "$DMG_STAGE/${APP_NAME}.app"
+    ln -s /Applications "$DMG_STAGE/Applications"
+    hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$OUT_DMG" >/dev/null
 fi
-
-"$BUILD_DMG_SCRIPT" "${DMG_ARGS[@]}"
 
 echo "==> Build complete:"
 ls -lh "$OUT_DMG"

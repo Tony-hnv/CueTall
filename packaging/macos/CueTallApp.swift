@@ -2,7 +2,7 @@ import AppKit
 import Darwin
 import Foundation
 
-final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class CueTallAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaultPort: Int = 8766
     private let launchAgentLabel = "com.cuetall.app.menubar"
 
@@ -123,7 +123,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if FileManager.default.fileExists(atPath: legacyDB) {
             return legacyOrDefault
         }
-        // Default to ~/.local/share/cinebridge so CLI and Cue.app share 100% of configuration & database
+        // Default to ~/.local/share/cinebridge so CLI and CueTall.app share 100% of configuration & database
         return legacyOrDefault
     }
 
@@ -131,7 +131,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let dataDir = resolveDataDirectory()
         let logsDir = (dataDir as NSString).appendingPathComponent("logs")
         try? FileManager.default.createDirectory(atPath: logsDir, withIntermediateDirectories: true)
-        let logPath = (logsDir as NSString).appendingPathComponent("cue.log")
+        let logPath = (logsDir as NSString).appendingPathComponent("cuetall.log")
         if !FileManager.default.fileExists(atPath: logPath) {
             FileManager.default.createFile(atPath: logPath, contents: nil)
         }
@@ -302,7 +302,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Backend Discovery, Spawn & Shutdown
 
-    private func checkCueHealthSync(port: Int) -> Bool {
+    private func checkCueTallHealthSync(port: Int) -> Bool {
         guard let url = URL(string: "http://127.0.0.1:\(port)/healthz") else { return false }
         let sem = DispatchSemaphore(value: 0)
         var healthy = false
@@ -401,8 +401,8 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self, !self.isShuttingDown else { return }
 
-            // 1. Reuse existing Cue instance if already running on activePort
-            if self.checkCueHealthSync(port: self.activePort) {
+            // 1. Reuse existing CueTall instance if already running on activePort
+            if self.checkCueTallHealthSync(port: self.activePort) {
                 self.reusingExternalBackend = true
                 self.isBackendReady = true
                 self.updateStatusTitle("CueTall · 运行中 (127.0.0.1:\(self.activePort))")
@@ -413,7 +413,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
 
-            // 2. Check port availability or auto-advance if occupied by non-Cue service
+            // 2. Check port availability or auto-advance if occupied by non-CueTall service
             if !self.isTCPPortAvailable(self.activePort) {
                 if self.portExplicitlyForced {
                     self.updateStatusTitle("CueTall · 端口 \(self.activePort) 已被占用")
@@ -422,7 +422,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 var selectedPort: Int? = nil
                 for candidate in (self.activePort + 1)...(self.activePort + 20) {
-                    if self.checkCueHealthSync(port: candidate) {
+                    if self.checkCueTallHealthSync(port: candidate) {
                         self.activePort = candidate
                         self.reusingExternalBackend = true
                         self.isBackendReady = true
@@ -513,7 +513,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if self.isShuttingDown || !proc.isRunning {
                     break
                 }
-                if self.checkCueHealthSync(port: self.activePort) {
+                if self.checkCueTallHealthSync(port: self.activePort) {
                     self.isBackendReady = true
                     self.updateStatusTitle("CueTall · 运行中 (127.0.0.1:\(self.activePort))")
                     if self.shouldOpenBrowserWhenReady {
@@ -601,7 +601,7 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
             alert.alertStyle = .critical
-            alert.messageText = "Cue 启动遇到问题"
+            alert.messageText = "CueTall 启动遇到问题"
             alert.informativeText = message
             alert.addButton(withTitle: "打开日志目录")
             alert.addButton(withTitle: "关闭")
@@ -614,6 +614,6 @@ final class CueAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let delegate = CueAppDelegate()
+let delegate = CueTallAppDelegate()
 app.delegate = delegate
 app.run()

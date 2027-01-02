@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Generate Cue desktop icons for macOS (Tahoe-compliant AppIcon.icns via make_squircle_icon.py)
-and Windows (multi-resolution 16/32/48/256 PNG-compressed cue.ico).
+Generate CueTall desktop icons for macOS (Tahoe-compliant AppIcon.icns via make_squircle_icon.py)
+and Windows (multi-resolution 16/32/48/256 PNG-compressed cuetall.ico).
 """
 import argparse
 import io
@@ -217,11 +217,11 @@ def main() -> None:
     mac_dir.mkdir(parents=True, exist_ok=True)
     win_dir.mkdir(parents=True, exist_ok=True)
 
-    fg_path = mac_dir / "cue_fg.png"
+    fg_path = mac_dir / "cuetall_fg.png"
     icns_path = mac_dir / "AppIcon.icns"
     icon_1024_path = mac_dir / "icon_1024.png"
     win_base = win_dir / "_win_frame"
-    ico_path = win_dir / "cue.ico"
+    ico_path = win_dir / "cuetall.ico"
 
     subprocess.run(
         ["swift", "-", str(fg_path), str(win_base)],

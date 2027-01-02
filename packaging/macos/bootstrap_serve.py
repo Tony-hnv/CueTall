@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Cue bundled runtime bootstrapper.
-Monitors parent process lifetime via stdin EOF pipe so that even if Cue.app crashes
+CueTall bundled runtime bootstrapper.
+Monitors parent process lifetime via stdin EOF pipe so that even if CueTall.app crashes
 or receives SIGKILL, the Python server exits immediately without leaving orphan ports.
 """
 import os
@@ -31,7 +31,7 @@ def main() -> None:
     args = list(sys.argv[1:])
     if "--watch-stdin" in args:
         args.remove("--watch-stdin")
-        t = threading.Thread(target=_watch_parent_stdin, name="cue-parent-watchdog", daemon=True)
+        t = threading.Thread(target=_watch_parent_stdin, name="cuetall-parent-watchdog", daemon=True)
         t.start()
 
     sys.argv = ["cinebridge"] + args

@@ -12,14 +12,14 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Cue")]
-[assembly: AssemblyDescription("Cue Desktop System Tray Service")]
+[assembly: AssemblyTitle("CueTall")]
+[assembly: AssemblyDescription("CueTall Desktop System Tray Service")]
 [assembly: AssemblyCompany("Mukicheung")]
-[assembly: AssemblyProduct("Cue")]
+[assembly: AssemblyProduct("CueTall")]
 [assembly: AssemblyVersion("2.1.0.0")]
 [assembly: AssemblyFileVersion("2.1.0.0")]
 
-namespace CueTrayApp
+namespace CueTallTrayApp
 {
     internal static class NativeMethods
     {
@@ -207,10 +207,10 @@ namespace CueTrayApp
         }
     }
 
-    internal sealed class CueApplicationContext : ApplicationContext
+    internal sealed class CueTallApplicationContext : ApplicationContext
     {
         private const string RunRegistryKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string RunValueName = "Cue";
+        private const string RunValueName = "CueTall";
 
         private readonly SynchronizationContext _uiContext;
         private readonly NotifyIcon _notifyIcon;
@@ -244,7 +244,7 @@ namespace CueTrayApp
         private readonly string _primaryLogFile;
         private readonly string _mirrorLogFile;
 
-        public CueApplicationContext(int initialPort, bool portForced, bool silentStartup, EventWaitHandle reopenEvent)
+        public CueTallApplicationContext(int initialPort, bool portForced, bool silentStartup, EventWaitHandle reopenEvent)
         {
             _uiContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             _activePort = initialPort;
@@ -274,8 +274,8 @@ namespace CueTrayApp
             _dataDir = ResolveDataDirectory();
             _primaryLogFile = PrepareLogFile(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                @"Cue\logs\cue.log"));
-            _mirrorLogFile = PrepareLogFile(Path.Combine(_dataDir, @"logs\cue.log"));
+                @"CueTall\logs\cuetall.log"));
+            _mirrorLogFile = PrepareLogFile(Path.Combine(_dataDir, @"logs\cuetall.log"));
 
             InitJobObject();
 
@@ -288,14 +288,14 @@ namespace CueTrayApp
             _menu.Padding = new Padding(4, 6, 4, 6);
             _menu.Opening += OnMenuOpening;
 
-            _statusItem = CreateMenuItem("Cue · 正在启动…", null);
+            _statusItem = CreateMenuItem("CueTall · 正在启动…", null);
             _statusItem.Enabled = false;
 
-            _openUiItem = CreateMenuItem("打开 Cue 主界面", OnOpenMainUiClick);
+            _openUiItem = CreateMenuItem("打开 CueTall 主界面", OnOpenMainUiClick);
             _autoStartItem = CreateMenuItem("开机自动启动", OnToggleAutoStartClick);
             _openDataDirItem = CreateMenuItem("打开数据与日志目录", OnOpenDataDirClick);
             _restartItem = CreateMenuItem("重启后台服务", OnRestartBackendClick);
-            _exitItem = CreateMenuItem("退出 Cue", OnExitClick);
+            _exitItem = CreateMenuItem("退出 CueTall", OnExitClick);
 
             _menu.Items.Add(_statusItem);
             _menu.Items.Add(new ToolStripSeparator());
@@ -308,7 +308,7 @@ namespace CueTrayApp
 
             _notifyIcon = new NotifyIcon();
             _notifyIcon.Icon = LoadEmbeddedIcon();
-            _notifyIcon.Text = "Cue · 正在启动…";
+            _notifyIcon.Text = "CueTall · 正在启动…";
             _notifyIcon.ContextMenuStrip = _menu;
             _notifyIcon.MouseClick += OnTrayMouseClick;
             _notifyIcon.DoubleClick += OnTrayDoubleClick;
@@ -378,7 +378,7 @@ namespace CueTrayApp
         {
             try
             {
-                Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Cue.Icon.ico");
+                Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("CueTall.Icon.ico");
                 if (s != null)
                 {
                     Size sz = SystemInformation.SmallIconSize;
@@ -428,7 +428,7 @@ namespace CueTrayApp
             {
                 string fallback = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Cue");
+                    "CueTall");
                 try { Directory.CreateDirectory(fallback); } catch { }
                 return fallback;
             }
@@ -521,14 +521,14 @@ namespace CueTrayApp
             }
 
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string legacyLocalVenv = Path.Combine(localAppData, @"Cue\venv\Scripts\python.exe");
+            string legacyLocalVenv = Path.Combine(localAppData, @"CueTall\venv\Scripts\python.exe");
             if (File.Exists(legacyLocalVenv))
             {
                 return legacyLocalVenv;
             }
 
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            string legacyHomeVenv = Path.Combine(userProfile, @"Cue\.venv-cue\Scripts\python.exe");
+            string legacyHomeVenv = Path.Combine(userProfile, @"CueTall\.venv-cuetall\Scripts\python.exe");
             if (File.Exists(legacyHomeVenv))
             {
                 return legacyHomeVenv;
@@ -558,7 +558,7 @@ namespace CueTrayApp
             return null;
         }
 
-        private static bool CheckCueHealth(int port)
+        private static bool CheckCueTallHealth(int port)
         {
             HttpWebResponse resp = null;
             StreamReader sr = null;
@@ -577,7 +577,10 @@ namespace CueTrayApp
                 }
                 sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8);
                 string body = sr.ReadToEnd();
-                return body != null && body.IndexOf("\"Cue\"", StringComparison.Ordinal) >= 0;
+                return body != null
+                    && body.IndexOf("\"Cue\"", StringComparison.Ordinal) >= 0
+                    && body.IndexOf("\"app\"", StringComparison.Ordinal) >= 0
+                    && body.IndexOf("\"CueTall\"", StringComparison.Ordinal) >= 0;
             }
             catch
             {
@@ -635,7 +638,7 @@ namespace CueTrayApp
                 RunBackendLifecycle(forceRestart);
             });
             worker.IsBackground = true;
-            worker.Name = "CueBackendSupervisor";
+            worker.Name = "CueTallBackendSupervisor";
             worker.Start();
         }
 
@@ -646,7 +649,7 @@ namespace CueTrayApp
             if (forceRestart)
             {
                 _isRestarting = true;
-                UpdateUiStatus("Cue · 正在重启…", "Cue · 正在重启…");
+                UpdateUiStatus("CueTall · 正在重启…", "CueTall · 正在重启…");
                 StopBackendProcess();
                 for (int i = 0; i < 15; i++)
                 {
@@ -657,15 +660,15 @@ namespace CueTrayApp
             }
             else
             {
-                UpdateUiStatus("Cue · 正在启动…", "Cue · 正在启动…");
+                UpdateUiStatus("CueTall · 正在启动…", "CueTall · 正在启动…");
             }
 
-            if (!forceRestart && CheckCueHealth(_activePort))
+            if (!forceRestart && CheckCueTallHealth(_activePort))
             {
                 _isReady = true;
-                string runningText = string.Format("Cue · 运行中 (127.0.0.1:{0})", _activePort);
+                string runningText = string.Format("CueTall · 运行中 (127.0.0.1:{0})", _activePort);
                 UpdateUiStatus(runningText, runningText);
-                WriteLog("Attached to existing Cue service on port " + _activePort);
+                WriteLog("Attached to existing CueTall service on port " + _activePort);
                 if (_openBrowserWhenReady)
                 {
                     _openBrowserWhenReady = false;
@@ -674,11 +677,11 @@ namespace CueTrayApp
                 return;
             }
 
-            if (IsPortInUse(_activePort) && !CheckCueHealth(_activePort))
+            if (IsPortInUse(_activePort) && !CheckCueTallHealth(_activePort))
             {
                 if (_portForced)
                 {
-                    string conflict = string.Format("Cue · 端口 {0} 已被占用", _activePort);
+                    string conflict = string.Format("CueTall · 端口 {0} 已被占用", _activePort);
                     UpdateUiStatus(conflict, conflict);
                     WriteLog("Port conflict on forced port " + _activePort);
                     return;
@@ -686,11 +689,11 @@ namespace CueTrayApp
                 int selected = -1;
                 for (int p = _activePort + 1; p <= _activePort + 20; p++)
                 {
-                    if (CheckCueHealth(p))
+                    if (CheckCueTallHealth(p))
                     {
                         _activePort = p;
                         _isReady = true;
-                        string runningText = string.Format("Cue · 运行中 (127.0.0.1:{0})", _activePort);
+                        string runningText = string.Format("CueTall · 运行中 (127.0.0.1:{0})", _activePort);
                         UpdateUiStatus(runningText, runningText);
                         if (_openBrowserWhenReady)
                         {
@@ -707,7 +710,7 @@ namespace CueTrayApp
                 }
                 if (selected < 0)
                 {
-                    string conflict = string.Format("Cue · 端口 {0} 已被占用", _activePort);
+                    string conflict = string.Format("CueTall · 端口 {0} 已被占用", _activePort);
                     UpdateUiStatus(conflict, conflict);
                     return;
                 }
@@ -717,7 +720,7 @@ namespace CueTrayApp
             string pythonExe = LocatePythonExecutable();
             if (string.IsNullOrEmpty(pythonExe))
             {
-                UpdateUiStatus("Cue · 未找到运行环境", "Cue · 未找到运行环境");
+                UpdateUiStatus("CueTall · 未找到运行环境", "CueTall · 未找到运行环境");
                 WriteLog("ERROR: Could not find runtime\\python.exe or system Python.");
                 return;
             }
@@ -780,12 +783,12 @@ namespace CueTrayApp
                     {
                         break;
                     }
-                    if (CheckCueHealth(_activePort))
+                    if (CheckCueTallHealth(_activePort))
                     {
                         _isReady = true;
-                        string runningText = string.Format("Cue · 运行中 (127.0.0.1:{0})", _activePort);
+                        string runningText = string.Format("CueTall · 运行中 (127.0.0.1:{0})", _activePort);
                         UpdateUiStatus(runningText, runningText);
-                        WriteLog("Cue backend ready at http://127.0.0.1:" + _activePort);
+                        WriteLog("CueTall backend ready at http://127.0.0.1:" + _activePort);
                         if (_openBrowserWhenReady)
                         {
                             _openBrowserWhenReady = false;
@@ -798,13 +801,13 @@ namespace CueTrayApp
 
                 if (!_isExiting && !_isRestarting && !_isReady)
                 {
-                    UpdateUiStatus("Cue · 启动超时 (点击重启)", "Cue · 启动超时");
+                    UpdateUiStatus("CueTall · 启动超时 (点击重启)", "CueTall · 启动超时");
                     WriteLog("ERROR: Health check timed out on port " + _activePort);
                 }
             }
             catch (Exception ex)
             {
-                UpdateUiStatus("Cue · 启动失败", "Cue · 启动失败");
+                UpdateUiStatus("CueTall · 启动失败", "CueTall · 启动失败");
                 WriteLog("Backend launch exception: " + ex);
             }
         }
@@ -823,7 +826,7 @@ namespace CueTrayApp
             {
             }
             WriteLog("Backend python exited with code " + code);
-            UpdateUiStatus("Cue · 服务已停止", "Cue · 服务已停止");
+            UpdateUiStatus("CueTall · 服务已停止", "CueTall · 服务已停止");
         }
 
         private void StopBackendProcess()
@@ -937,7 +940,7 @@ namespace CueTrayApp
 
         private void HandleUserOpenRequest()
         {
-            if (_isReady || CheckCueHealth(_activePort))
+            if (_isReady || CheckCueTallHealth(_activePort))
             {
                 _isReady = true;
                 OpenBrowser();
@@ -1109,11 +1112,11 @@ namespace CueTrayApp
             bool silent = IsSilentStartup(args);
 
             string mutexName = (port == 8766)
-                ? @"Local\MukiCueTrayMutex"
-                : (@"Local\MukiCueTrayMutex_" + port);
+                ? @"Local\CueTallTrayMutex"
+                : (@"Local\CueTallTrayMutex_" + port);
             string eventName = (port == 8766)
-                ? @"Local\MukiCueTrayOpenEvent"
-                : (@"Local\MukiCueTrayOpenEvent_" + port);
+                ? @"Local\CueTallTrayOpenEvent"
+                : (@"Local\CueTallTrayOpenEvent_" + port);
 
             bool createdNew = false;
             Mutex instanceMutex = null;
@@ -1159,7 +1162,7 @@ namespace CueTrayApp
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new CueApplicationContext(port, portForced, silent, reopenEvent));
+                Application.Run(new CueTallApplicationContext(port, portForced, silent, reopenEvent));
                 return 0;
             }
             finally

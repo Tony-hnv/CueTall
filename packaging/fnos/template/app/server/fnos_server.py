@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fnOS service entrypoint for Cue (cinebridge)."""
+"""fnOS service entrypoint for CueTall (cinebridge)."""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +26,7 @@ def check_runtime() -> int:
     from cinebridge.app import create_app  # noqa: F401
     from cinebridge.cli import main as cli_main  # noqa: F401
 
-    print(f"Cue runtime verified: v{cinebridge.__version__}", flush=True)
+    print(f"CueTall runtime verified: v{cinebridge.__version__}", flush=True)
     return 0
 
 
@@ -36,12 +36,12 @@ def initialize_storage(data_dir: Path) -> int:
 
     store = Store(data_dir)
     _ = store.token
-    print(f"Cue storage initialized at {data_dir}", flush=True)
+    print(f"CueTall storage initialized at {data_dir}", flush=True)
     return 0
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Cue fnOS runner")
+    p = argparse.ArgumentParser(description="CueTall fnOS runner")
     p.add_argument("--check-runtime", action="store_true")
     p.add_argument("--initialize", action="store_true")
     p.add_argument("--host", default="0.0.0.0")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render crisp anti-aliased Cue PNG icons directly from exact icon.svg vector math.
+"""Render crisp anti-aliased CueTall PNG icons directly from exact icon.svg vector math.
 
 Matches cinebridge/static/icon.svg:
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">

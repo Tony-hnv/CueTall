@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cue v2.1 飞牛 fnOS 原生离线套件 (.fpk) 幂等一键打包脚本
+# CueTall v2.1 飞牛 fnOS 原生离线套件 (.fpk) 幂等一键打包脚本
 # 用法：
 #   ./build_fpk.sh                  # 本地极速构建（约 1~2 秒，零网络依赖）
 #   ./build_fpk.sh --remote-fnpack  # 通过增量 rsync 同步到飞牛真机调用官方 fnpack build 打包
@@ -43,14 +43,14 @@ txt = pathlib.Path("'"$CINEBRIDGE_SRC/__init__.py"'").read_text(encoding="utf-8"
 m = re.search(r"__version__\s*=\s*[\"\x27]([^\"\x27]+)[\"\x27]", txt)
 print(m.group(1) if m else "2.1.0")
 ')"
-PKG_RELEASE="${CUE_FPK_RELEASE:-1}"
+PKG_RELEASE="${CUETALL_FPK_RELEASE:-${CUE_FPK_RELEASE:-1}}"
 FPK_VERSION="${APP_VERSION}-${PKG_RELEASE}"
-OUT_FPK="$DIST_DIR/Cue-fnOS-x86_64-v${APP_VERSION}.fpk"
+OUT_FPK="$DIST_DIR/CueTall-fnOS-x86_64-v${APP_VERSION}.fpk"
 
 START_TS="$("$PYTHON_BIN" -c 'import time; print(f"{time.time():.3f}")')"
 
-STAGE_BASE="$(mktemp -d "${TMPDIR:-/tmp}/cue-fnos-stage.XXXXXX")"
-STAGE_DIR="$STAGE_BASE/cue"
+STAGE_BASE="$(mktemp -d "${TMPDIR:-/tmp}/cuetall-fnos-stage.XXXXXX")"
+STAGE_DIR="$STAGE_BASE/cuetall"
 cleanup() {
     rm -rf "$STAGE_BASE"
 }
@@ -93,17 +93,17 @@ fi
 
 # 5. 生成最终 .fpk
 if [ "$MODE" = "remote" ]; then
-    REMOTE_WORK="/tmp/cue-fnpack-build"
-    ssh "$REMOTE_HOST" "mkdir -p '$REMOTE_WORK/cue'"
+    REMOTE_WORK="/tmp/cuetall-fnpack-build"
+    ssh "$REMOTE_HOST" "mkdir -p '$REMOTE_WORK/cuetall'"
     rsync -az --delete \
         --exclude='.DS_Store' \
         --exclude='._*' \
-        "$STAGE_DIR/" "$REMOTE_HOST:$REMOTE_WORK/cue/"
-    ssh "$REMOTE_HOST" "cd '$REMOTE_WORK' && rm -f cue.fpk && fnpack build -d ./cue --nosign"
-    rsync -az "$REMOTE_HOST:$REMOTE_WORK/cue.fpk" "$OUT_FPK"
+        "$STAGE_DIR/" "$REMOTE_HOST:$REMOTE_WORK/cuetall/"
+    ssh "$REMOTE_HOST" "cd '$REMOTE_WORK' && rm -f cuetall.fpk && fnpack build -d ./cuetall --nosign"
+    rsync -az "$REMOTE_HOST:$REMOTE_WORK/cuetall.fpk" "$OUT_FPK"
 elif command -v fnpack >/dev/null 2>&1; then
-    (cd "$STAGE_BASE" && fnpack build -d ./cue --nosign >/dev/null)
-    mv -f "$STAGE_BASE/cue.fpk" "$OUT_FPK"
+    (cd "$STAGE_BASE" && fnpack build -d ./cuetall --nosign >/dev/null)
+    mv -f "$STAGE_BASE/cuetall.fpk" "$OUT_FPK"
 else
     "$PYTHON_BIN" "$SCRIPT_DIR/pack_fpk.py" "$STAGE_DIR" "$OUT_FPK"
 fi

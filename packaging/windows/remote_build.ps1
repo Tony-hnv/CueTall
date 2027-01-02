@@ -7,8 +7,8 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$WorkRoot = "C:\temp\cue-win-build"
-$CacheRoot = "C:\temp\cue-win-cache"
+$WorkRoot = "C:\temp\cuetall-win-build"
+$CacheRoot = "C:\temp\cuetall-win-cache"
 $SrcDir = Join-Path $WorkRoot "src"
 $PkgDir = Join-Path $WorkRoot "pkg"
 $OutDir = Join-Path $WorkRoot "out"
@@ -18,25 +18,25 @@ if (Test-Path -LiteralPath $OutDir) {
     Get-ChildItem -LiteralPath $OutDir -Force | Remove-Item -Recurse -Force
 }
 
-$CueRoot = Join-Path $OutDir "Cue"
-$RuntimeDir = Join-Path $CueRoot "runtime"
-New-Item -ItemType Directory -Force -Path $CueRoot, $RuntimeDir | Out-Null
+$AppRoot = Join-Path $OutDir "CueTall"
+$RuntimeDir = Join-Path $AppRoot "runtime"
+New-Item -ItemType Directory -Force -Path $AppRoot, $RuntimeDir | Out-Null
 
-# 1. Compile native zero-console C# System Tray executable Cue.exe
+# 1. Compile native zero-console C# System Tray executable CueTall.exe
 $CscExe = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path -LiteralPath $CscExe)) {
     throw "csc.exe not found at $CscExe"
 }
 
-$CsFile = Join-Path $PkgDir "CueTray.cs"
-$IcoFile = Join-Path $PkgDir "cue.ico"
-$OutExe = Join-Path $CueRoot "Cue.exe"
-$StandaloneExe = Join-Path $OutDir "Cue.exe"
+$CsFile = Join-Path $PkgDir "CueTallTray.cs"
+$IcoFile = Join-Path $PkgDir "cuetall.ico"
+$OutExe = Join-Path $AppRoot "CueTall.exe"
+$StandaloneExe = Join-Path $OutDir "CueTall.exe"
 
-Write-Host "==> [5090] Compiling Cue.exe via Framework64 csc.exe..."
+Write-Host "==> [5090] Compiling CueTall.exe via Framework64 csc.exe..."
 & $CscExe /nologo /codepage:65001 /target:winexe /optimize+ /platform:x64 `
     "/win32icon:$IcoFile" `
-    "/resource:$IcoFile,Cue.Icon.ico" `
+    "/resource:$IcoFile,CueTall.Icon.ico" `
     /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
     "/out:$OutExe" `
     $CsFile
@@ -133,7 +133,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Failed to build cinebridge wheel"
 }
 
-# 4. Unpack all wheels cleanly into Cue\runtime\Lib\site-packages (zero pip/setuptools bloat!)
+# 4. Unpack all wheels cleanly into CueTall\runtime\Lib\site-packages (zero pip/setuptools bloat!)
 $SitePkg = Join-Path $RuntimeDir "Lib\site-packages"
 New-Item -ItemType Directory -Force -Path $SitePkg | Out-Null
 
@@ -191,12 +191,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "Bundled portable Python smoke test failed"
 }
 
-# 6. Create portable zip archive Cue-Windows-x64-v<Version>.zip with clean forward-slash entries
-$OutZip = Join-Path $OutDir "Cue-Windows-x64-v$Version.zip"
+# 6. Create portable zip archive CueTall-Windows-x64-v<Version>.zip with clean forward-slash entries
+$OutZip = Join-Path $OutDir "CueTall-Windows-x64-v$Version.zip"
 $ZipPy = @"
 import os, pathlib, sys, zipfile
 
-src_dir = pathlib.Path(sys.argv[1])  # ...\out\Cue
+src_dir = pathlib.Path(sys.argv[1])  # ...\out\CueTall
 out_zip = pathlib.Path(sys.argv[2])
 base_parent = src_dir.parent
 
@@ -212,7 +212,7 @@ print(f"Created {out_zip} ({out_zip.stat().st_size} bytes)")
 "@
 $ZipScript = Join-Path $WorkRoot "make_zip.py"
 [System.IO.File]::WriteAllText($ZipScript, $ZipPy, (New-Object System.Text.UTF8Encoding($false)))
-& $HostPy $ZipScript $CueRoot $OutZip
+& $HostPy $ZipScript $AppRoot $OutZip
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $OutZip)) {
     throw "Portable zip creation failed"
 }

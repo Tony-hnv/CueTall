@@ -253,7 +253,7 @@ def test_healthz_and_mac_packaging_identify_cuetall(tmp_path):
 
     root = Path(__file__).resolve().parents[1]
     script = (root / "packaging" / "macos" / "build_mac.sh").read_text(encoding="utf-8")
-    swift = (root / "packaging" / "macos" / "CueApp.swift").read_text(encoding="utf-8")
+    swift = (root / "packaging" / "macos" / "CueTallApp.swift").read_text(encoding="utf-8")
     assert 'APP_NAME="CueTall"' in script
     assert "<string>${APP_NAME}</string>" in script
     assert "<string>com.cuetall.app</string>" in script

@@ -1,12 +1,12 @@
 #!/bin/bash
-# Common fnOS lifecycle contract for Cue.
+# Common fnOS lifecycle contract for CueTall.
 set -Eeuo pipefail
 umask 077
 
 package_unexpected_failure() {
     local status="$?" line="${BASH_LINENO[0]:-0}"
     trap - ERR
-    local message="Cue 环境准备失败（脚本第 ${line} 行，错误码 ${status}），请检查目录权限、python312 组件及安装包完整性。"
+    local message="CueTall 环境准备失败（脚本第 ${line} 行，错误码 ${status}），请检查目录权限、python312 组件及安装包完整性。"
     if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
         printf '%s\n' "$message" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
     fi
@@ -110,7 +110,7 @@ prepare_python_environment() {
     write_cli_wrapper
     CINEBRIDGE_DATA="$TRIM_PKGVAR/data" "$venv/bin/python" "$TRIM_APPDEST/server/fnos_server.py" --check-runtime \
         >> "$TRIM_PKGVAR/logs/install.log" 2>&1 \
-        || package_fail "Cue 运行时依赖自检失败，详情请查看 $TRIM_PKGVAR/logs/install.log。"
+        || package_fail "CueTall 运行时依赖自检失败，详情请查看 $TRIM_PKGVAR/logs/install.log。"
     printf '%s\n' "${TRIM_APPVER:-2.1.0-1} $architecture" > "$TRIM_PKGVAR/run/installed-version"
 }
 
@@ -121,7 +121,7 @@ prepare_application_storage() {
     [ -f "$runner" ] || package_fail "应用包缺少服务启动文件，请重新安装完整应用包。"
     CINEBRIDGE_DATA="$TRIM_PKGVAR/data" "$venv/bin/python" "$runner" --initialize \
         >> "$TRIM_PKGVAR/logs/install.log" 2>&1 \
-        || package_fail "Cue 数据目录初始化失败，请检查数据目录权限。"
+        || package_fail "CueTall 数据目录初始化失败，请检查数据目录权限。"
 }
 
 stop_package_service() {
